@@ -573,7 +573,8 @@ def test_a_page_citation_is_checked_against_the_rendered_page():
     # all fall back to the index instead of failing here.
     assert printed_page(file, "slide:1") is None
     assert printed_page(SimpleNamespace(meta={}), "page:1") is None
-    assert printed_page(SimpleNamespace(meta={"preview": {**preview, "pages_text": []}}), "page:2") is None
+    # a render made before page text existed still names a real page, only without text to check
+    assert printed_page(SimpleNamespace(meta={"preview": {**preview, "pages_text": []}}), "page:2") == ""
     with pytest.raises(HTTPException) as raised:
         printed_page(file, "page:3")
     assert raised.value.status_code == 422

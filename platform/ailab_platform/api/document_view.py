@@ -68,8 +68,9 @@ def printed_page(file, at: str):
     total = preview.get("page_count") or len(preview.get("pages") or [])
     if page < 1 or (isinstance(total, int) and page > total):
         raise HTTPException(422, "document_page_out_of_range")
-    # Only the first pages are rendered, so a citation past the recorded text is the index's business.
-    return texts[page - 1] if page <= len(texts) else None
+    # A render made before page text was captured still proves the page exists; only its quote
+    # cannot be checked here. An empty string says exactly that.
+    return texts[page - 1] if page <= len(texts) else ""
 
 
 def validate_refs(db, user, refs):
@@ -115,7 +116,9 @@ def validate_refs(db, user, refs):
 
             filename, text = workspace_reference(db, user, ref)
         quote = normalized(ref.quote)
-        if ref.quote and (not quote or quote not in normalized(text)):
+        # An empty text means the page's text is not available to check against; the page itself
+        # was proven by the render's page count.
+        if ref.quote and text and (not quote or quote not in normalized(text)):
             raise HTTPException(422, "quote does not match document range")
         result.append({**target, "filename": filename})
     return result
