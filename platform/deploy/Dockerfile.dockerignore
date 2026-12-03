@@ -6,3 +6,7 @@
 !platform/ailab_platform
 !images/sbx-office/skills
 **/__pycache__
+!platform/viewer-runtime
+!vendor/office-suite/upstream/office-runtime
+!platform/reasoning.toml
+
