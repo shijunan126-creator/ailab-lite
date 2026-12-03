@@ -787,12 +787,13 @@ input.schedule-date {
 .pdf-find input { min-width: 0; flex: 1 1 120px; width: min(180px, 40vw); height: 26px; padding: 0 6px; border: 0; background: transparent; color: inherit; font: inherit; }
 .pdf-find input:focus-visible { outline: none; }
 .pdf-find-count { flex: none; min-width: 46px; color: var(--muted-foreground); text-align: center; font-variant-numeric: tabular-nums; }
-.pdf-find button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; line-height: 1; cursor: pointer; }
+.pdf-find button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: var(--text-sm); line-height: 1; cursor: pointer; }
 .pdf-find button:hover:not(:disabled) { background: var(--subtle); }
 .pdf-find button:disabled { opacity: .4; cursor: default; }
 
 /* The page list and the bookmarks of a printed document, over its pages (components/preview/pdf-thumb.tsx). */
-.pdf-drawer { position: absolute; top: 8px; bottom: 44px; left: 8px; z-index: 4; display: flex; width: 152px; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
+/* Below the search row, which floats over the same corner: the two never cover each other. */
+.pdf-drawer { position: absolute; top: 52px; bottom: 44px; left: 8px; z-index: 4; display: flex; width: 152px; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
 .pdf-drawer-tabs { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--border); }
 .pdf-drawer-tabs button { flex: 1 1 auto; height: 24px; padding: 0 6px; border: 0; border-radius: calc(var(--radius) - 2px); background: transparent; color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .pdf-drawer-tabs button[aria-selected="true"] { background: var(--subtle); color: var(--foreground); }
