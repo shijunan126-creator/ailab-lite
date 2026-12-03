@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 
+import httpx
 import pytest
 
 from .conftest import PLATFORM
@@ -121,3 +122,31 @@ def test_the_library_draws_the_server_render(logged_in, stack, tmp_path, kind, n
     assert preview["pages_text"], preview
     assert re.search(r"[\w\u4e00-\u9fff]", "".join(preview["pages_text"])), preview
     viewer.get_by_role("button", name="关闭预览", exact=True).click()
+
+
+def test_a_workspace_page_selection_is_quoted(logged_in, stack):
+    """A Work run's own file quotes the page of the render it was shown through."""
+    from playwright.sync_api import expect
+
+    page = logged_in
+    page.get_by_role("radio", name="工作", exact=True).click()
+    _start_conversation(page, "工作区引用验收", "test-office-vision")
+    page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=25000)
+    pane = page.get_by_role("complementary", name="侧栏")
+    scroll = pane.locator(".pdf-scroll").first
+    span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text="Workspace").first
+    expect(span).to_be_visible(timeout=90000)
+    span.select_text()
+    bar = pane.locator(".pdf-selection-bar")
+    expect(bar).to_be_visible(timeout=15000)
+    bar.get_by_role("button", name="引用").click()
+    expect(page.locator(".composer-box .quote-chip")).to_be_visible(timeout=15000)
+    _send(page, "请解释工作区这段引用")
+    _wait_for_turns(page, 2)
+    turn = _last_turn(page, stack)
+    refs = turn["doc_refs"]
+    assert len(refs) == 1, refs
+    assert refs[0]["at"] == "page:1", refs
+    assert "Workspace" in refs[0]["quote"], refs
+    assert refs[0]["path"].endswith(".docx"), refs
+    httpx.post(stack.agent + "/e2e/office-release", timeout=5).raise_for_status()

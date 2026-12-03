@@ -187,9 +187,13 @@ def test_work_native_unavailable_renders_workspace_only_on_fallback(logged_in, s
     page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=25000)
     try:
         pane = page.get_by_role("complementary", name="侧栏")
-        expect(pane.locator(".sheet-grid td", has_text="华东")).to_be_visible(timeout=30000)
+        # A workspace workbook now prints like a library one, so its values are in the PDF text layer.
+        expect(pane.locator(".pdf-scroll").first).to_contain_text("华东", timeout=90000)
         assert len(calls) == 1 and calls[0].ok
         first = calls[0].json()
+        assert first["kind"] == "pages", first
+        assert first["pdf"].endswith("document.pdf"), first
+        assert "华东" in "".join(first.get("pages_text") or []), first
         # A second explicit request takes a fresh source snapshot but reuses the
         # same immutable server assets, instead of exporting the workbook again.
         cached = page.request.get(calls[0].url)
