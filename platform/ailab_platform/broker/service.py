@@ -1194,10 +1194,10 @@ class LeaseManager:
         revision = hashlib.sha256(RENDER_PREVIEW.read_bytes() + str(lease.get("spec", {}).get("image", "")).encode()).hexdigest()[:20]
         key = f"previews/{lease['run_id']}/fallback/{version}-{Path(filename).suffix.lower()}-{revision}.json"
         if self.platform.derived_ready(key, version) and self.storage.exists(key):
-            return {**json.loads(self.storage.get_bytes(key)), "filename": filename}
+            return {**json.loads(self.storage.get_bytes(key)), "filename": filename, "source_version": version}
         with self.render_activity(lease["user_id"], priority=1, wait_seconds=2):
             if self.platform.derived_ready(key, version) and self.storage.exists(key):
-                return {**json.loads(self.storage.get_bytes(key)), "filename": filename}
+                return {**json.loads(self.storage.get_bytes(key)), "filename": filename, "source_version": version}
             # Reserve before rendering: failed transfers may leave immutable assets,
             # and a later render must never overwrite their URLs with different bytes.
             with self._preview_lock, self._stripe(lease_id):
@@ -1211,6 +1211,8 @@ class LeaseManager:
             with AccountedRunWrites(self.storage, self.platform, version) as writer:
                 manifest = self._render_preview(latest, snapshot, seq, storage=writer)
                 manifest.update(filename=filename)
+                # The render sequence names the assets; the file's own version is what a citation checks.
+                manifest["source_version"] = version
                 manifest.pop("path", None)
                 if not manifest.get("error"):
                     writer.put_bytes(key, json.dumps(manifest).encode(), "application/json")

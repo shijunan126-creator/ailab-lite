@@ -75,6 +75,7 @@ export type Preview = {
   filename: string;
   path?: string; // authorized workspace source, distinct from the display filename
   version: number;
+  source_version?: string; // the workspace file's own version: what a citation is checked against
   run_id?: string;
   // "native": a Work file the browser draws itself from the workspace (path); nothing was rendered for it. Where the
   // native viewer cannot show it, GET /v1/runs/{run_id}/workspace/preview?path= renders one of the other kinds.
