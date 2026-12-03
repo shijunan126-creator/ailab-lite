@@ -104,7 +104,35 @@ def preview(
     return manifest
 
 
+def printed_workspace_page(db, user, ref):
+    """The text of the printed page a citation names, when the run has a rendered document.
+
+    Word and Excel have no page a workspace index could check, so the page comes from the render the
+    browser selected in - the same rule a library citation follows. None leaves the locator to the index.
+    """
+    number = ref.at[len("page:") :] if ref.at.startswith("page:") else ""
+    if not number.isdigit():
+        return None
+    try:
+        manifest = request_workspace(db, user, ref.run_id, ref.path, "preview", version=ref.version)
+    except HTTPException:
+        return None  # no render to consult: the index still gets its chance
+    if manifest.get("kind") != "pages" or not manifest.get("pdf"):
+        return None
+    texts = manifest.get("pages_text") or []
+    page = int(number)
+    total = manifest.get("page_count") or len(manifest.get("pages") or [])
+    if page < 1 or (isinstance(total, int) and page > total):
+        raise HTTPException(422, "document_page_out_of_range")
+    # A render made before page text was captured still proves the page exists; only the quote
+    # cannot be checked then, which an empty string says.
+    return texts[page - 1] if page <= len(texts) else ""
+
+
 def workspace_reference(db, user, ref):
+    printed = printed_workspace_page(db, user, ref)
+    if printed is not None:
+        return ref.path.rsplit("/", 1)[-1], printed
     index = request_workspace(db, user, ref.run_id, ref.path, "check", [ref.at], ref.version)
     if index.get("version") != ref.version:
         raise HTTPException(409, "workspace version changed")

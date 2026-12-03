@@ -2,6 +2,7 @@
 
 import time
 
+import pytest
 from sqlalchemy import select, text
 
 from ailab_platform.db import SessionLocal
@@ -63,3 +64,36 @@ def test_confirmed_steers_bounded_checkpoint_order_and_index(api):  # noqa: F811
     # Five is the pending queue capacity, not the cumulative number of acknowledged steers.
     assert result == [{"id": qid, "prompt": f"steer-{5 - i}", "doc_refs": []} for i, qid in enumerate(order)]
     assert detail(api, conv)["turns"][0]["steered"] == result
+
+
+def test_a_workspace_page_citation_is_checked_against_the_render(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from ailab_platform.api import workspace_documents
+
+    manifest = {
+        "kind": "pages",
+        "pdf": "7/document.pdf",
+        "page_count": 2,
+        "pages": ["7/p-1.jpg", "7/p-2.jpg"],
+        "pages_text": ["收入 利润", "100 50"],
+    }
+    monkeypatch.setattr(workspace_documents, "request_workspace", lambda *a, **k: manifest)
+    ref = SimpleNamespace(run_id="run_x", path="/workspace/report.xlsx", version="v1", at="page:2")
+    assert workspace_documents.printed_workspace_page(None, None, ref) == "100 50"
+
+    ref.at = "page:9"
+    with pytest.raises(HTTPException) as raised:
+        workspace_documents.printed_workspace_page(None, None, ref)
+    assert raised.value.status_code == 422
+
+    # an anchor the index owns is left to the index
+    ref.at = "p:3"
+    assert workspace_documents.printed_workspace_page(None, None, ref) is None
+
+    # a render that carries no page text still names a real page
+    monkeypatch.setattr(workspace_documents, "request_workspace", lambda *a, **k: {**manifest, "pages_text": []})
+    ref.at = "page:1"
+    assert workspace_documents.printed_workspace_page(None, None, ref) == ""
