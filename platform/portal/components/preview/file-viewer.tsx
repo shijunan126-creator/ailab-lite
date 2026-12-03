@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, downloadUrl, errorMessage, FileItem, FilePreview, filePreviewUrl, filesByIds } from "../../lib/api";
+import { api, downloadUrl, errorMessage, FileItem, FilePreview, filePreviewUrl, filesByIds, type DocRef } from "../../lib/api";
 import { IconCheck, IconChevronRight, IconDownload, IconHistory, IconMessage, IconShare, IconX } from "../icons";
 import { askHref } from "../library/file-menu";
 import ShareDialog from "../share-dialog";
@@ -13,6 +13,7 @@ import Markdown from "../markdown";
 import Sheets from "./sheets";
 import DocumentPages from "./pages";
 import PdfDocument from "./pdf";
+import type { PdfSelection } from "./pdf-document";
 import DocLoading, { loadingShape } from "./doc-loading";
 import OfficeView, { MAX_NATIVE_BYTES, officeKind, type OfficeDoc, type OfficeReveal } from "./office-view";
 import { DocTools, DocToolsSlot } from "./doc-tools";
@@ -183,9 +184,34 @@ export function FilePreviewBody({ file, page }: { file: FileItem; page?: number 
 }
 
 /** The server-rendered preview of a file: pages, sheets, text or image. */
-export function PagedPreview({ file, page }: { file: FileItem; page?: number }) {
+export function PagedPreview({
+  file,
+  page,
+  onReference,
+  onAsk,
+}: {
+  file: FileItem;
+  page?: number;
+  /** A selection in the PDF text layer can be quoted or asked about, like in the native viewer. */
+  onReference?: (ref: DocRef, label: string) => void;
+  onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
+}) {
   const source = useContext(FileSourceContext);
   const preview = usePreview(file);
+  const [selection, setSelection] = useState<PdfSelection | null>(null);
+  const [question, setQuestion] = useState("");
+  const [sending, setSending] = useState(false);
+  const version = useRef<string | null>(null);
+
+  // The reference is checked against the exact version the user read, so ask the index once and keep it.
+  const refOf = async (picked: PdfSelection): Promise<DocRef> => {
+    if (!version.current) {
+      const index = await api<{ version?: string }>(`/v1/files/${file.id}/document`);
+      version.current = index.version || "";
+    }
+    return { file_id: file.id, version: version.current || "", at: picked.at, quote: picked.text };
+  };
+  const label = (picked: PdfSelection) => `${file.filename} · ${picked.at}`;
   const canPreview = file.status === "ready" || (file.status === "pending" && file.meta?.scan?.verdict === "clean");
   if (!canPreview) return <Unavailable file={file} />;
   if (!preview || (preview.status === "pending" && !(preview.kind === "pages" && preview.pages?.length))) return <DocLoading shape={loadingShape(file.filename)} />;
@@ -196,7 +222,52 @@ export function PagedPreview({ file, page }: { file: FileItem; page?: number }) 
       // The server also keeps the printed PDF: PDF.js gives text selection, search and zoom over the
       // same LibreOffice layout, and the page images remain the fallback when it cannot be fetched.
       return preview.pdf ? (
-        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} />
+        <div className="pdf-with-selection">
+          <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} onSelect={onAsk || onReference ? setSelection : undefined} />
+          {selection && (onAsk || onReference) ? (
+            <div className="pdf-selection-bar" role="toolbar" aria-label="针对所选内容">
+              <span className="pdf-selection-text" title={selection.text}>
+                {selection.text.length > 28 ? `${selection.text.slice(0, 28)}…` : selection.text}
+              </span>
+              {onReference ? (
+                <button
+                  type="button"
+                  className="viewer-chip"
+                  onClick={async () => onReference(await refOf(selection), label(selection))}
+                >
+                  引用
+                </button>
+              ) : null}
+              {onAsk ? (
+                <>
+                  <input
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="就这段提问…"
+                    aria-label="就所选内容提问"
+                  />
+                  <button
+                    type="button"
+                    className="viewer-chip primary"
+                    disabled={sending || !question.trim()}
+                    onClick={async () => {
+                      setSending(true);
+                      try {
+                        await onAsk(question.trim(), await refOf(selection), label(selection));
+                        setQuestion("");
+                        setSelection(null);
+                      } finally {
+                        setSending(false);
+                      }
+                    }}
+                  >
+                    提问
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : (
         <PageScroll file={file} preview={preview} page={page} />
       );

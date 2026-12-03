@@ -21,8 +21,12 @@ const PDF_OPTIONS = {
   iccUrl: `${ASSETS}/iccs/`,
 };
 
-/** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF. */
-export default function PdfDocument({ url, title }: { url: string; title: string }) {
+/** A run of text the user selected in the text layer: the page it sits on, and the text itself. */
+export type PdfSelection = { at: string; text: string };
+
+/** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
+ * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
+export default function PdfDocument({ url, title, onSelect }: { url: string; title: string; onSelect?: (selection: PdfSelection | null) => void }) {
   const [pages, setPages] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(720);
@@ -38,6 +42,37 @@ export default function PdfDocument({ url, title }: { url: string; title: string
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // The text layer is ordinary DOM, so a selection is read the same way as in any page. react-pdf marks each
+  // page wrapper with data-page-number, which is what turns pixels into a citable "page:N".
+  useEffect(() => {
+    if (!onSelect) return;
+    const element = box.current;
+    if (!element) return;
+    const read = () => {
+      const selection = window.getSelection();
+      const text = (selection?.toString() || "").trim();
+      if (!selection || !text || selection.rangeCount === 0) return onSelect(null);
+      const anchor = selection.getRangeAt(0).startContainer;
+      const node = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement;
+      const page = node?.closest("[data-page-number]")?.getAttribute("data-page-number");
+      if (!page || !element.contains(node)) return onSelect(null);
+      onSelect({ at: `page:${page}`, text: text.slice(0, 4000) });
+    };
+    const clear = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.(".pdf-selection-bar")) return; // the bar's own buttons keep the selection
+      queueMicrotask(() => (window.getSelection()?.isCollapsed ? onSelect(null) : undefined));
+    };
+    element.addEventListener("mouseup", read);
+    element.addEventListener("touchend", read);
+    element.addEventListener("mousedown", clear);
+    return () => {
+      element.removeEventListener("mouseup", read);
+      element.removeEventListener("touchend", read);
+      element.removeEventListener("mousedown", clear);
+    };
+  }, [onSelect]);
 
   const shown = Math.min(pages, 40);
   return (
