@@ -153,6 +153,37 @@ def test_the_library_draws_the_server_render(logged_in, stack, tmp_path, kind, n
     viewer.get_by_role("button", name="关闭预览", exact=True).click()
 
 
+def test_a_citation_opens_the_printed_page_it_names(logged_in, stack, tmp_path):
+    """A Word citation names a printed page: the preview opens there, not at the start of the document."""
+    from docx import Document
+    from playwright.sync_api import expect
+
+    page = logged_in
+    doc = Document()
+    doc.add_paragraph("第一页的正文")
+    doc.add_page_break()
+    doc.add_paragraph("第二页的正文")
+    name = f"citation-{uuid.uuid4().hex[:6]}.docx"
+    doc.save(tmp_path / name)
+    page.goto(stack.portal + "/files")
+    page.set_input_files("input[type=file]", str(tmp_path / name))
+    page.locator(".lib-row", has_text=name).get_by_role("link", name=f"下载 {name}", exact=True).wait_for(timeout=30000)
+    file = next(item for item in page.request.get(stack.portal + "/api/v1/files").json() if item["filename"] == name)
+    try:
+        page.goto(stack.portal + "/")
+        _start_conversation(page, f"集成页码引用 {file['id']}")
+        _wait_for_turns(page, 1)
+        chip = page.locator(".assistant-body > .md .md-file")
+        expect(chip).to_contain_text("第2页")
+        chip.click()
+        viewer = page.get_by_role("dialog", name=name)
+        viewer.wait_for()
+        # The printed page the answer pointed at is the one on screen.
+        expect(viewer.locator(".pdf-pill")).to_contain_text("第 2 /", timeout=90000)
+    finally:
+        page.request.delete(stack.portal + f"/api/v1/files/{file['id']}")
+
+
 def test_a_workspace_page_selection_is_quoted(logged_in, stack):
     """A Work run's own file quotes the page of the render it was shown through."""
     from playwright.sync_api import expect

@@ -42,14 +42,17 @@ export function selectionOf(element: HTMLElement, selection: Selection | null): 
 
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
-export default function PdfDocument({ url, title, onSelect, children }: {
+export default function PdfDocument({ url, title, initialPage, onSelect, children }: {
   url: string;
   title: string;
+  /** The printed page a citation named: the document opens there instead of at its start. */
+  initialPage?: number;
   onSelect?: (selection: PdfSelection | null) => void;
   /** Floats over the pages with the caller's own controls (the selection actions). */
   children?: React.ReactNode;
 }) {
   const [pages, setPages] = useState(0);
+  const [current, setCurrent] = useState(1);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(720);
   const [error, setError] = useState("");
@@ -90,6 +93,40 @@ export default function PdfDocument({ url, title, onSelect, children }: {
     };
   }, [onSelect]);
 
+  // A citation names the printed page, so open there. A zoom or a scroll afterwards must not pull the reader
+  // back: one document is jumped in once, however often this re-renders.
+  const jumped = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialPage || initialPage < 2 || !pages) return;
+    const key = `${url}#${initialPage}`;
+    if (jumped.current === key) return;
+    // The page wrapper exists as soon as the count is known; its canvas fills in a frame later, so wait one.
+    const frame = requestAnimationFrame(() => {
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${initialPage}"]`);
+      if (!element) return;
+      jumped.current = key;
+      element.scrollIntoView({ block: "start" });
+      setCurrent(initialPage);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialPage, pages, url]);
+
+  // Which page is on screen, for the page control: the same reading as the image pages use.
+  useEffect(() => {
+    const root = box.current;
+    if (!root || !pages || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const middle = root.getBoundingClientRect().top + root.clientHeight * 0.15;
+      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => {
+        const distance = (e: IntersectionObserverEntry) => Math.abs(e.boundingClientRect.top + e.boundingClientRect.height / 2 - middle);
+        return distance(a) - distance(b);
+      });
+      if (visible.length) setCurrent(Number((visible[0].target as HTMLElement).dataset.pageNumber) || 1);
+    }, { root, rootMargin: "-10% 0px -80% 0px" });
+    root.querySelectorAll(".pdf-page").forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [pages]);
+
   const shown = Math.min(pages, 40);
   return (
     <div className="pdf-preview">
@@ -126,7 +163,7 @@ export default function PdfDocument({ url, title, onSelect, children }: {
       {/* Floats over the pages, like the native viewer's page control: the pane's title bar is the only bar. */}
       {pages ? (
         <div className="pdf-pill">
-          <span>{pages} 页</span>
+          <span>{pages > 1 ? `第 ${current} / ${pages} 页` : `${pages} 页`}</span>
           <button type="button" onClick={() => setZoom((value) => Math.max(0.6, Math.round((value - 0.1) * 10) / 10))} aria-label="缩小" disabled={zoom <= 0.6}>
             −
           </button>
