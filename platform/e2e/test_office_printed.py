@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from .conftest import PLATFORM
-from .test_office_pages import _last_turn, _open_attachment, _paged
+from .test_office_pages import _last_turn, _paged
 from .test_portal import _send, _start_conversation, _wait_for_turns
 
 pytestmark = pytest.mark.e2e
@@ -71,7 +71,8 @@ def test_chat_upload_printed_select_quote_send_and_reveal(logged_in, stack, kind
     assert " ".join(quote.split()) in " ".join(refs[0]["quote"].split()), refs
     # Clicking the sent chip brings that page back and marks the words it quoted.
     sent.click()
-    expect(page.get_by_role("complementary", name="侧栏").locator(f'.pdf-scroll[aria-label="{filename}"]').first).to_be_visible(timeout=30000)
+    pane = page.get_by_role("complementary", name="侧栏")
+    expect(pane.locator(f'.pdf-scroll[aria-label="{filename}"]').first).to_be_visible(timeout=30000)
     _highlighted(page)
     results = []
     page.on(

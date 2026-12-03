@@ -50,7 +50,7 @@ test("the page and the selection are reported, and the view is released when the
 });
 
 test("the reported view is the one the model's capture photographs", async () => {
-  const shutter = vi.fn(() => ({ data: "data:image/png;base64,AA", width: 800, height: 1100, at: "page:2" }));
+  const shutter = vi.fn(() => ({ data: "iVBORw0KGgo=", width: 800, height: 1100, at: "page:2" }));
   function Captured() {
     useViewReport({ conversationId: "c2", source: { fileId: "f2" }, version: "v2", point: { at: "page:2", selection: null }, capture: shutter });
     return null;
