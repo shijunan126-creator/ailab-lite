@@ -49,3 +49,19 @@ test("without a citation the document opens at its first page", async () => {
   await waitFor(() => expect(screen.getByText("第 1 / 3 页")).toBeTruthy());
   expect(seen).toEqual([]);
 });
+
+test("a reveal scrolls to the page the model pointed at, every time it points again", async () => {
+  const seen: string[] = [];
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+    seen.push(this.getAttribute("data-page-number") || "");
+  } as typeof Element.prototype.scrollIntoView;
+
+  const { rerender } = render(
+    <PdfDocument url="/v1/files/f1/document.pdf" title="报告.docx" reveal={{ seq: 1, targets: [{ at: "page:2" }] }} />,
+  );
+  await waitFor(() => expect(seen).toContain("2"));
+
+  rerender(<PdfDocument url="/v1/files/f1/document.pdf" title="报告.docx" reveal={{ seq: 2, targets: [{ at: "page:3" }] }} />);
+  await waitFor(() => expect(seen).toContain("3"));
+  expect(screen.getByText("第 3 / 3 页")).toBeTruthy();
+});
