@@ -380,6 +380,21 @@ class LibraryRenderer:
                         self.storage.put_file(key, local, "image/jpeg")
                     assets["template-thumbnail.jpg"] = {"key": key, "content_type": "image/jpeg", "sha256": digest}
                     phases["thumbnail_seconds"] = time.monotonic() - thumb_started
+                if save_pdf:
+                    # This path publishes pages as it rasterizes them; the printed PDF has to travel
+                    # with them, or the viewer falls back to images instead of opening the document.
+                    with self.manager.transfer_file() as local:
+                        self.manager._download(
+                            self.manager.get(handle),
+                            "/workspace/.ailab/first/document.pdf",
+                            local,
+                            settings.max_sandbox_read_bytes,
+                        )
+                        with local.open("rb") as stream:
+                            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                        key = f"derived/{file_id}/preview/{job_id}/document.pdf"
+                        self.storage.put_file(key, local, "application/pdf")
+                    assets["document.pdf"] = {"key": key, "content_type": "application/pdf", "sha256": digest}
                 generation = self.manager.get(handle)["render_generation"]
                 returned = True
                 texts = self._page_text(lease_id, "/workspace/.ailab/first/document.pdf" if save_pdf else "")
@@ -390,6 +405,7 @@ class LibraryRenderer:
                         "pages": names,
                         "page_count": count,
                         **({"pages_text": texts} if texts else {}),
+                        **({"pdf": "document.pdf"} if save_pdf else {}),
                     },
                     "assets": assets,
                     "render_lease_id": lease_id,
