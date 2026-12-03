@@ -114,7 +114,10 @@ function WorkspacePreview({ preview }: { preview: Preview }) {
   if (!runId || !path) return <div className="hint">没有可显示的文档</div>;
   if (error) return <div className="alert error">无法预览：{error}</div>;
   if (!rendered) return <DocLoading shape={loadingShape(preview.filename)} />;
-  return rendered.kind === "pdf" ? <PdfPane preview={rendered} /> : rendered.kind === "sheets" ? <Sheets src={rendered.data ? previewUrl(rendered.run_id!, rendered.data) : null} /> : rendered.kind === "pages" ? <Pages preview={rendered} /> : <div className="hint">没有可显示的文档</div>;
+  // The workspace render now prints a PDF and the text of each page, exactly like a library one: open
+  // that with PDF.js instead of the page images, which stay as the fallback when it cannot be fetched.
+  if ((rendered.kind === "pages" || rendered.kind === "pdf") && rendered.pdf) return <PdfPane preview={rendered} />;
+  return rendered.kind === "sheets" ? <Sheets src={rendered.data ? previewUrl(rendered.run_id!, rendered.data) : null} /> : rendered.kind === "pages" ? <Pages preview={rendered} /> : <div className="hint">没有可显示的文档</div>;
 }
 
 export type PaneSources = { runId: string; sources: Source[]; answer: string };

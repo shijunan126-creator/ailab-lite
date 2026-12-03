@@ -184,7 +184,7 @@ export function FilePreviewBody({ file, page }: { file: FileItem; page?: number 
 }
 
 /** A slide deck names the slide it printed; every other file names the printed page. */
-function locatorOf(filename: string, at: string) {
+export function locatorOf(filename: string, at: string) {
   const page = at.replace(/^page:/, "");
   return /\.(pptx|potx|ppt|odp)$/i.test(filename) ? `slide:${page}` : at;
 }
