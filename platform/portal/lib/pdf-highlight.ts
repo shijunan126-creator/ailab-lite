@@ -1,10 +1,10 @@
 "use client";
 
-/** The quote a citation click or a reveal names, marked in the printed page it sits on.
- *
- * The native viewer used the same `CSS.highlights` registry for this, so the two renderers marked text the same
- * way; a browser without it still jumps to the page, it just cannot underline the words. */
-const NAME = "ailab-reveal";
+/** The quote a citation click or a reveal names, marked in the printed page it sits on, and the words a search
+ * found. The native viewer used the same `CSS.highlights` registry, so both renderers mark text the same way;
+ * a browser without it still jumps to the page, it just cannot underline the words. */
+export const REVEAL_HIGHLIGHT = "ailab-reveal";
+export const SEARCH_HIGHLIGHT = "ailab-search";
 
 type Slice = { node: Text; from: number; to: number };
 
@@ -26,8 +26,8 @@ function slices(page: HTMLElement): Slice[] {
 }
 
 /** Case- and whitespace-insensitive, keeping where each surviving character came from: the printed page breaks
- * the quote it holds across spans and lines, and the citation carries the text as the model wrote it. */
-function normalize(raw: string) {
+ * the quote it holds across spans and lines, and a citation carries the text as the model wrote it. */
+export function foldText(raw: string) {
   const chars: string[] = [];
   const origin: number[] = [];
   let gap = false;
@@ -48,16 +48,17 @@ function normalize(raw: string) {
   return { text: chars.join(""), origin };
 }
 
+type Registry = { highlights?: Map<string, unknown> };
+
 /** Marks every run of `quote` on that page; false when the page does not contain it (yet). */
-export function markQuote(page: HTMLElement, quote: string): boolean {
-  const registry = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+export function markQuote(page: HTMLElement, quote: string, name: string = REVEAL_HIGHLIGHT): boolean {
+  const registry = (globalThis as { CSS?: Registry }).CSS?.highlights;
   const HighlightClass = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
   if (!registry || !HighlightClass) return false;
-  const needle = normalize(quote).text.trim();
+  const needle = foldText(quote).text.trim();
   if (!needle) return false;
   const parts = slices(page);
-  const raw = parts.map((slice) => slice.node.data).join("");
-  const hay = normalize(raw);
+  const hay = foldText(parts.map((slice) => slice.node.data).join(""));
   const ranges: Range[] = [];
   for (let at = hay.text.indexOf(needle); at >= 0; at = hay.text.indexOf(needle, at + needle.length)) {
     const start = hay.origin[at];
@@ -73,11 +74,11 @@ export function markQuote(page: HTMLElement, quote: string): boolean {
     }
   }
   if (!ranges.length) return false;
-  registry.set(NAME, new HighlightClass(...ranges));
+  registry.set(name, new HighlightClass(...ranges));
   return true;
 }
 
-/** Left over between documents: the mark belongs to the page that was open, not to the next one. */
-export function clearQuoteHighlight() {
-  (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights?.delete(NAME);
+/** Left over between documents: a mark belongs to the page that was open, not to the next one. */
+export function clearHighlight(name: string = REVEAL_HIGHLIGHT) {
+  (globalThis as { CSS?: Registry }).CSS?.highlights?.delete(name);
 }

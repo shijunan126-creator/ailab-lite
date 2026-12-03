@@ -3,7 +3,7 @@
 // did; a quote the page does not contain leaves the page unmarked rather than failing the jump.
 import { afterEach, expect, test, vi } from "vitest";
 
-import { clearQuoteHighlight, markQuote } from "../lib/pdf-highlight";
+import { clearHighlight, markQuote } from "../lib/pdf-highlight";
 
 class FakeHighlight {
   ranges: Range[];
@@ -52,6 +52,6 @@ test("a quote the page does not print leaves it unmarked, and closing the page r
   expect(markQuote(printed, "不存在的段落")).toBe(false);
   expect(registry.has("ailab-reveal")).toBe(false);
   expect(markQuote(printed, "项目")).toBe(true);
-  clearQuoteHighlight();
+  clearHighlight();
   expect(registry.has("ailab-reveal")).toBe(false);
 });

@@ -784,3 +784,18 @@ input.schedule-date {
   height: 38px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--popover);
   color: var(--foreground); font: inherit; font-variant-numeric: tabular-nums;
 }
+
+/* The words a search found, marked in the printed page's text layer (lib/pdf-search.ts). */
+::highlight(ailab-search) {
+  background-color: #fbbf24;
+  color: #1c1917;
+}
+/* A search over the printed document: the words, how many pages hold them, and which one is on screen. */
+.pdf-find { position: absolute; top: 8px; left: 50%; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
+.pdf-find > svg { flex: none; color: var(--muted-foreground); }
+.pdf-find input { min-width: 0; flex: 1 1 120px; width: min(180px, 40vw); height: 26px; padding: 0 6px; border: 0; background: transparent; color: inherit; font: inherit; }
+.pdf-find input:focus-visible { outline: none; }
+.pdf-find-count { flex: none; min-width: 46px; color: var(--muted-foreground); text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-find button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; line-height: 1; cursor: pointer; }
+.pdf-find button:hover:not(:disabled) { background: var(--subtle); }
+.pdf-find button:disabled { opacity: .4; cursor: default; }
