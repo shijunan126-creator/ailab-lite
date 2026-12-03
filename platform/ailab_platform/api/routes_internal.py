@@ -1425,7 +1425,9 @@ def complete_file_preview(
         meta.pop("preview_requested_pages", None)
         for name, asset in assets.items():
             mime = (
-                ("image/png" if name.endswith(".png") else "image/jpeg")
+                "application/pdf"
+                if name == preview.pdf
+                else ("image/png" if name.endswith(".png") else "image/jpeg")
                 if preview.kind == "pages"
                 else {"sheets": "application/json", "text": "text/plain; charset=utf-8", "image": "image/webp"}.get(preview.kind)
             )
