@@ -7,7 +7,9 @@ import type { SkillPick } from "./message-parts";
 import { canRetry, forgetUpload, getUpload, retryUpload, settle } from "./uploads";
 
 // skills: where each chip sits in the prompt (code points); a skill no longer decides the mode
-export type SendOptions = { mode: "chat" | "work"; skills?: SkillPick[]; template?: TemplateRef };
+// mode is only sent when a message starts a conversation: afterwards the mode is fixed server side,
+// and naming a different one is rejected (409 conversation_mode_fixed).
+export type SendOptions = { mode?: "chat" | "work"; skills?: SkillPick[]; template?: TemplateRef };
 
 export type Pending = {
   id: string; // client_send_id: a retry after a lost response finds the same run instead of starting another

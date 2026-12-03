@@ -947,9 +947,8 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   const quotes = quotesKey(id, projectId);
   const paneReference = useStable((ref: DocRef, label: string) => addQuote(quotes, { ref, label }));
   const paneAsk = useStable(async (question: string, ref: DocRef) => {
-    // `mode` is the conversation's own here: the effect above keeps it in step with the turns, so a
-    // question about a selection never asks the API to switch a mode that cannot change.
-    await submit({ prompt: question, attachments: [], options: { mode }, steer: false, docRefs: [ref] });
+    // A question about a selection only names a mode when it starts the conversation.
+    await submit({ prompt: question, attachments: [], options: id ? {} : { mode }, steer: false, docRefs: [ref] });
   });
   const delivered = useMemo(() => {
     const out: Record<string, string> = {};
@@ -1008,7 +1007,7 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   }
 
   // a generated button sends like the composer: as a new message, or queued behind the answer that is running
-  const genuiSend = useStable((text: string) => submit({ prompt: text, attachments: [], options: { mode }, steer: false }));
+  const genuiSend = useStable((text: string) => submit({ prompt: text, attachments: [], options: id ? {} : { mode }, steer: false }));
   const genuiHost = useMemo<GenUIHost>(() => ({ readOnly: false, send: genuiSend }), [genuiSend]);
 
   const showPane = paneOpen && (openFiles.length > 0 || !!paneSources || !!paneReader);
@@ -1020,6 +1019,7 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
     {!id && project ? <div className="composer-mode"><ModeToggle mode={mode} onChange={chooseMode} /></div> : null}
     <Composer
       mode={mode}
+      modeLocked={!!id}
       models={models}
       model={model}
       levelOf={levelOf}

@@ -60,6 +60,7 @@ export function offeredSkills(list: Skill[]): Offered[] {
 export default function Composer({
   models,
   mode,
+  modeLocked,
   model,
   levelOf,
   onModel,
@@ -77,6 +78,8 @@ export default function Composer({
   quotesKey,
 }: {
   mode: Mode;
+  /** The conversation already has a turn: its mode cannot change, so a send must not ask. */
+  modeLocked?: boolean;
   models: ModelInfo[];
   model: string;
   levelOf: (modelId: string) => string | undefined;
@@ -247,7 +250,7 @@ export default function Composer({
     if (!canSend || (running && !queueable)) return;
     if (overImages) { setError("每轮最多附加5张图片"); return; }
     const { prompt, skills: picks } = toPayload(parts);
-    const options: SendOptions = { mode, ...(picks.length ? { skills: picks } : {}), ...(activeTemplate ? { template: activeTemplate.ref } : {}) };
+    const options: SendOptions = { ...(modeLocked ? {} : { mode }), ...(picks.length ? { skills: picks } : {}), ...(activeTemplate ? { template: activeTemplate.ref } : {}) };
     const message: Outgoing = { prompt, attachments: files, options, steer, ...(quotes.length ? { docRefs: quotes.map((q) => q.ref) } : {}) };
     // the message is handed over and the box is free for the next one at once; its files go with it
     const ok = await onSubmit(message);
