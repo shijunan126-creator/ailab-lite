@@ -67,7 +67,7 @@ def _recalc_profile(profile: Path) -> None:
         '<prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop></item>\n'
         '  <item oor:path="/org.openoffice.Office.Calc/Formula/Load">'
         '<prop oor:name="ODFRecalcMode" oor:op="fuse"><value>0</value></prop></item>\n'
-        '</oor:items>\n',
+        "</oor:items>\n",
         encoding="utf-8",
     )
 

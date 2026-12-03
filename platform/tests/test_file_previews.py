@@ -139,19 +139,8 @@ class ApiClient:
 
     def render_preview(self, fid, job_id):
         self.renders += 1
-        if self.get_file(fid, job="preview")["filename"].endswith((".xls", ".ods")):
-            key = f"derived/{fid}/preview/sheets.json"
-            get_storage().put_bytes(key, b'{"sheets": [], "errors": []}', "application/json")
-            return {
-                "preview": {"status": "ready", "kind": "sheets", "data": "sheets.json"},
-                "assets": {
-                    "sheets.json": {
-                        "key": key,
-                        "sha256": hashlib.sha256(b'{"sheets": [], "errors": []}').hexdigest(),
-                        "content_type": "application/json",
-                    }
-                },
-            }
+        if self.get_file(fid, job="preview")["filename"] == "broken.xlsx":
+            raise RuntimeError("render_failed")  # the sandbox refuses a malformed workbook
         key = f"derived/{fid}/preview/p-01.jpg"
         get_storage().put_bytes(key, b"jpeg", "image/jpeg")
         return {
@@ -524,9 +513,6 @@ def test_pages_and_legacy_sheets_job_contract(api, name):
     meta = p.get_file(fid)["meta"]
     process_preview(fid, meta["preview_job_id"], platform=p)
     ready = preview(api, fid)
-    if name.endswith((".xls", ".ods")):
-        assert ready == {"status": "ready", "kind": "sheets", "data": "sheets.json"}
-        return
     assert ready["pages"] == ["p-01.jpg"] and ready["page_count"] == 57
     assert p.renders == 1
     process_preview(fid, meta["preview_job_id"], platform=p)
@@ -537,19 +523,9 @@ def test_pages_and_legacy_sheets_job_contract(api, name):
     assert api.get(f"/v1/files/{fid}/preview/%2e%2e%2fsecret", headers=AUTH).status_code == 404
 
 
-@pytest.mark.parametrize("ext,delimiter", [("csv", ","), ("tsv", "\t"), ("xlsx", None), ("xlsm", None)])
-def test_sheets_pending_to_ready(api, ext, delimiter):
-    if delimiter:
-        data = f"姓名{delimiter}数量\nA{delimiter}12".encode()
-    else:
-        from openpyxl import Workbook
-
-        wb = Workbook()
-        wb.active.append(["姓名", "数量"])
-        wb.active.append(["A", 12])
-        out = io.BytesIO()
-        wb.save(out)
-        data = out.getvalue()
+@pytest.mark.parametrize("ext,delimiter", [("csv", ","), ("tsv", "\t")])
+def test_text_sheets_stay_local_grids(api, ext, delimiter):
+    data = f"姓名{delimiter}数量\nA{delimiter}12".encode()
     fid = upload(api, f"sheet.{ext}", data)
     assert preview(api, fid) == {"status": "pending", "kind": "sheets"}
     p = ApiClient(api)
@@ -557,6 +533,25 @@ def test_sheets_pending_to_ready(api, ext, delimiter):
     assert preview(api, fid) == {"status": "ready", "kind": "sheets", "data": "sheets.json"}
     data = api.get(f"/v1/files/{fid}/preview/sheets.json", headers=AUTH).json()
     assert data["sheets"][0]["rows"][1][0]["v"] == "A"
+
+
+@pytest.mark.parametrize("ext", ["xlsx", "xlsm"])
+def test_office_spreadsheets_render_as_pages(api, ext):
+    """LibreOffice prints the workbook, so formulas and charts come from the document, not a parser."""
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.append(["姓名", "数量"])
+    wb.active.append(["A", 12])
+    out = io.BytesIO()
+    wb.save(out)
+    fid = upload(api, f"sheet.{ext}", out.getvalue())
+    assert preview(api, fid) == {"status": "pending", "kind": "sheets"}
+    p = ApiClient(api)
+    process_preview(fid, p.get_file(fid)["meta"]["preview_job_id"], platform=p)
+    ready = preview(api, fid)
+    assert ready["kind"] == "pages" and ready["pages"] == ["p-01.jpg"] and ready["page_count"] == 57
+    assert p.renders == 1
 
 
 def test_images_svg_and_lazy_existing_image(api):

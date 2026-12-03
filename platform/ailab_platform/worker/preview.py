@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..clients import ClientError, PlatformClient
 from ..config import settings
-from ..contracts.file_preview import LOCAL_SHEETS, cached_page_preview, text_manifest
+from ..contracts.file_preview import cached_page_preview, text_manifest
 from ..contracts.file_types import legacy_scanned_pending
 from ..owned_temporary import directory as temporary_directory
 from ..queue import get_queue
