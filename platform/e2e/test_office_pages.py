@@ -1,5 +1,6 @@
 """Word, Excel and PowerPoint preview as printed pages: a text selection is quoted and asked about."""
 
+import json
 import re
 import time
 import uuid
@@ -20,14 +21,31 @@ CASES = [
 ]
 
 
-def _paged(page, name):
+def _manifest_of(page, stack, name):
+    """What the API recorded for this file's preview: the render's own account of what it produced."""
+    try:
+        files = page.request.get(stack.portal + "/api/v1/files").json()
+        hit = next((f for f in files if f["filename"] == name), None)
+        if not hit:
+            return "<no file row>"
+        detail = page.request.get(stack.portal + f"/api/v1/files/{hit['id']}")
+        preview = ((detail.json().get("meta") or {}).get("preview")) or {}
+        shown = {k: preview.get(k) for k in ("status", "kind", "pdf", "page_count", "pages", "reason")}
+        return json.dumps(shown, ensure_ascii=False)[:400] + f" | pages_text={len(preview.get('pages_text') or [])}"
+    except Exception as exc:  # a diagnostic must never mask the real failure
+        return f"<manifest unavailable: {exc}>"
+
+
+def _paged(page, stack, name):
     """The server render: the printed PDF whose text layer is the selectable document."""
     scroll = page.locator(f'.pdf-scroll[aria-label="{name}"]')
     end = time.monotonic() + 120
     while not scroll.locator(".react-pdf__Page__textContent span").count():
         if time.monotonic() > end:
             surface = page.locator(".preview-pane, .viewer").first
-            raise AssertionError(f"The server render did not open for {name}: {surface.inner_text()[:300]!r}")
+            raise AssertionError(
+                f"The server render did not open for {name}: pane={surface.inner_text()[:200]!r} manifest={_manifest_of(page, stack, name)}"
+            )
         page.wait_for_timeout(250)
     return page.locator(".pdf-preview").filter(has=page.locator(f'.pdf-scroll[aria-label="{name}"]'))
 
@@ -52,7 +70,7 @@ def _open_attachment(page, stack, kind, name, prompt):
     chip = page.locator(".turn .attach-chip.open").first
     filename = chip.inner_text().strip()
     chip.click()
-    return filename, _paged(page, filename)
+    return filename, _paged(page, stack, filename)
 
 
 def _last_turn(page, stack):
@@ -111,7 +129,7 @@ def test_the_library_draws_the_server_render(logged_in, stack, tmp_path, kind, n
     filename = f"pages-{uuid.uuid4().hex[:8]}.{kind}"
     _upload(page, stack, tmp_path, filename, (FIXTURES / name).read_bytes())
     viewer = _open(page, filename)
-    pane = _paged(page, filename)
+    pane = _paged(page, stack, filename)
     expect(pane.locator(".pdf-page").first).to_be_visible()
     file = next(item for item in page.request.get(stack.portal + "/api/v1/files").json() if item["filename"] == filename)
     metadata = page.request.get(stack.portal + f"/api/v1/files/{file['id']}")
