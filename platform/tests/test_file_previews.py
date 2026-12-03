@@ -817,3 +817,21 @@ def test_sandbox_sheet_outline_is_optional_and_never_trusted_when_malformed():
     assert sheet_ranges(good, 4) == [{"sheet": "A", "pages": [1, 2]}, {"sheet": "B", "pages": [3, 4]}]
     for bad in (None, [], "A", [{"sheet": "A"}], good[::-1], [{"sheet": "A", "first_page": 5}], [{"sheet": "", "first_page": 1}]):
         assert sheet_starts(bad, 4) is None
+
+
+def test_a_pages_manifest_carries_the_text_of_each_page():
+    from ailab_platform.contracts.file_preview import FilePreview
+
+    manifest = FilePreview(
+        status="ready", kind="pages", pages=["p-1.jpg"], page_count=1, pdf="document.pdf", pages_text=["收入"]
+    )
+    assert manifest.pages_text == ["收入"]
+    with pytest.raises(ValueError):
+        FilePreview(
+            status="ready",
+            kind="pages",
+            pages=["p-1.jpg"],
+            page_count=1,
+            pdf="document.pdf",
+            pages_text=["x"] * 41,
+        )

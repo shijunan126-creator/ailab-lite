@@ -183,6 +183,12 @@ export function FilePreviewBody({ file, page }: { file: FileItem; page?: number 
   return <PagedPreview file={file} page={page} />;
 }
 
+/** A slide deck names the slide it printed; every other file names the printed page. */
+function locatorOf(filename: string, at: string) {
+  const page = at.replace(/^page:/, "");
+  return /\.(pptx|potx|ppt|odp)$/i.test(filename) ? `slide:${page}` : at;
+}
+
 /** The server-rendered preview of a file: pages, sheets, text or image. */
 export function PagedPreview({
   file,
@@ -209,7 +215,7 @@ export function PagedPreview({
       const index = await api<{ version?: string }>(`/v1/files/${file.id}/document`);
       version.current = index.version || "";
     }
-    return { file_id: file.id, version: version.current || "", at: picked.at, quote: picked.text };
+    return { file_id: file.id, version: version.current || "", at: locatorOf(file.filename, picked.at), quote: picked.text };
   };
   const label = (picked: PdfSelection) => `${file.filename} · ${picked.at}`;
   const canPreview = file.status === "ready" || (file.status === "pending" && file.meta?.scan?.verdict === "clean");

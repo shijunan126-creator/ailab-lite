@@ -53,6 +53,25 @@ def checked_ranges(file, locations):
     return result["selections"]
 
 
+def printed_page(file, at: str):
+    """The text of the printed page a citation names, when the browser's render owns the page.
+
+    A native index has pages of its own for PDF and slides; Word and Excel do not, so a selection
+    there names a page of the server render. None hands the locator back to the native index.
+    """
+    number = at[len("page:") :] if at.startswith("page:") else ""
+    preview = (file.meta or {}).get("preview") or {}
+    if not number.isdigit() or preview.get("kind") != "pages" or not preview.get("pdf"):
+        return None
+    texts = preview.get("pages_text") or []
+    page = int(number)
+    total = preview.get("page_count") or len(preview.get("pages") or [])
+    if page < 1 or (isinstance(total, int) and page > total):
+        raise HTTPException(422, "document_page_out_of_range")
+    # Only the first pages are rendered, so a citation past the recorded text is the index's business.
+    return texts[page - 1] if page <= len(texts) else None
+
+
 def validate_refs(db, user, refs):
     from .routes_files import _ready_file
 
@@ -71,8 +90,11 @@ def validate_refs(db, user, refs):
         selected = [r for r in parsed if r.file_id == file_id]
         if any(r.version != file.sha256 for r in selected):
             raise HTTPException(409, "document version changed")
-        checked = checked_ranges(file, [r.at for r in selected])
-        ranges.update({(file_id, r.at): item for r, item in zip(selected, checked, strict=True)})
+        printed = {r.at: printed_page(file, r.at) for r in selected}
+        known = [at for at, text in printed.items() if text is None]
+        checked = {item["at"]: item for item in checked_ranges(file, known)} if known else {}
+        checked.update({at: {"at": at, "text": text} for at, text in printed.items() if text is not None})
+        ranges.update({(file_id, at): checked[at] for at in printed})
     for ref in parsed:
         ref = DocRef.model_validate(
             ref.model_dump(exclude_none=True) if hasattr(ref, "model_dump") else {k: v for k, v in ref.items() if k != "filename"}

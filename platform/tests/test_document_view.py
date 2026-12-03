@@ -552,3 +552,28 @@ def test_history_rebuilds_the_exact_text_the_model_first_read(api):  # noqa: F81
     for path in (f"/internal/runs/{later}", f"/internal/runs/{later}/model-context"):
         history = api.get(path, headers=SERVICE).json()["history"]
         assert history_messages(history)[0] == {"role": "user", "content": expected}, path
+
+
+def test_a_page_citation_is_checked_against_the_rendered_page():
+    """Word and Excel have no page in their native index: the render's page text is the citation."""
+    from fastapi import HTTPException
+
+    from ailab_platform.api.document_view import printed_page
+
+    preview = {
+        "kind": "pages",
+        "pdf": "document.pdf",
+        "page_count": 2,
+        "pages": ["p-1.jpg", "p-2.jpg"],
+        "pages_text": ["收入 利润", "100 50"],
+    }
+    file = SimpleNamespace(meta={"preview": preview})
+    assert printed_page(file, "page:2") == "100 50"
+    # A locator the native index owns, a file with no render, and a page past the recorded text
+    # all fall back to the index instead of failing here.
+    assert printed_page(file, "slide:1") is None
+    assert printed_page(SimpleNamespace(meta={}), "page:1") is None
+    assert printed_page(SimpleNamespace(meta={"preview": {**preview, "pages_text": []}}), "page:2") is None
+    with pytest.raises(HTTPException) as raised:
+        printed_page(file, "page:3")
+    assert raised.value.status_code == 422

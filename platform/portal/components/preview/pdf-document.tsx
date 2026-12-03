@@ -24,6 +24,22 @@ const PDF_OPTIONS = {
 /** A run of text the user selected in the text layer: the page it sits on, and the text itself. */
 export type PdfSelection = { at: string; text: string };
 
+/** The page a selection starts on: react-pdf marks the wrapper with data-page-number, older builds only
+ * the class, so fall back to counting the rendered pages. */
+export function selectionOf(element: HTMLElement, selection: Selection | null): PdfSelection | null {
+  const text = (selection?.toString() || "").trim();
+  if (!selection || !text || selection.rangeCount === 0) return null;
+  const anchor = selection.getRangeAt(0).startContainer;
+  const node = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement;
+  if (!node || !element.contains(node)) return null;
+  const pageNode = node.closest("[data-page-number], .pdf-page");
+  if (!pageNode) return null;
+  const marked = pageNode.getAttribute("data-page-number");
+  const page = marked ? Number(marked) : Array.from(element.querySelectorAll(".pdf-page")).indexOf(pageNode) + 1;
+  if (!page) return null;
+  return { at: `page:${page}`, text: text.slice(0, 4000) };
+}
+
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
 export default function PdfDocument({ url, title, onSelect, children }: {
@@ -49,40 +65,28 @@ export default function PdfDocument({ url, title, onSelect, children }: {
     return () => observer.disconnect();
   }, []);
 
-  // The text layer is ordinary DOM, so a selection is read the same way as in any page. react-pdf marks each
-  // page wrapper with data-page-number, which is what turns pixels into a citable "page:N".
+  // The text layer is ordinary DOM, so a selection is read the same way as in any page. `selectionchange`
+  // is the only event that covers every way of selecting - drag, double click, Shift+arrows, touch - where
+  // a mouseup listener would miss the keyboard entirely.
   useEffect(() => {
     if (!onSelect) return;
     const element = box.current;
     if (!element) return;
+    let timer = 0;
     const read = () => {
-      const selection = window.getSelection();
-      const text = (selection?.toString() || "").trim();
-      if (!selection || !text || selection.rangeCount === 0) return onSelect(null);
-      const anchor = selection.getRangeAt(0).startContainer;
-      const node = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement;
-      if (!node || !element.contains(node)) return onSelect(null);
-      // react-pdf marks the page wrapper itself in some versions and only the class in others: read the
-      // attribute when it is there, otherwise count the rendered pages.
-      const pageNode = node.closest("[data-page-number], .pdf-page");
-      if (!pageNode) return onSelect(null);
-      const marked = pageNode.getAttribute("data-page-number");
-      const page = marked ? Number(marked) : Array.from(element.querySelectorAll(".pdf-page")).indexOf(pageNode) + 1;
-      if (!page) return onSelect(null);
-      onSelect({ at: `page:${page}`, text: text.slice(0, 4000) });
+      // Clicking the actions' own buttons and input must not throw the selection away.
+      if (document.activeElement?.closest?.(".pdf-selection-bar")) return;
+      onSelect(selectionOf(element, window.getSelection()));
     };
-    const clear = (event: Event) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.(".pdf-selection-bar")) return; // the bar's own buttons keep the selection
-      queueMicrotask(() => (window.getSelection()?.isCollapsed ? onSelect(null) : undefined));
+    // selectionchange fires on every step of a drag; settle before rendering the actions.
+    const changed = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(read, 120);
     };
-    element.addEventListener("mouseup", read);
-    element.addEventListener("touchend", read);
-    element.addEventListener("mousedown", clear);
+    document.addEventListener("selectionchange", changed);
     return () => {
-      element.removeEventListener("mouseup", read);
-      element.removeEventListener("touchend", read);
-      element.removeEventListener("mousedown", clear);
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", changed);
     };
   }, [onSelect]);
 

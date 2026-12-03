@@ -382,8 +382,15 @@ class LibraryRenderer:
                     phases["thumbnail_seconds"] = time.monotonic() - thumb_started
                 generation = self.manager.get(handle)["render_generation"]
                 returned = True
+                texts = self._page_text(lease_id, "/workspace/.ailab/first/document.pdf" if save_pdf else "")
                 return {
-                    "preview": {"status": "ready", "kind": "pages", "pages": names, "page_count": count},
+                    "preview": {
+                        "status": "ready",
+                        "kind": "pages",
+                        "pages": names,
+                        "page_count": count,
+                        **({"pages_text": texts} if texts else {}),
+                    },
                     "assets": assets,
                     "render_lease_id": lease_id,
                     "render_generation": generation,
@@ -445,6 +452,9 @@ class LibraryRenderer:
                 # The viewer keeps PDF.js (text layer, zoom, search) by opening this instead of the
                 # page images; the images stay as the fallback when a client cannot fetch the PDF.
                 preview["pdf"] = pdf_name
+                texts = self._page_text(lease_id, "/workspace/.ailab/preview/document.pdf")
+                if texts:
+                    preview["pages_text"] = texts
             assets = {}
             export_started = time.monotonic()
             for name, local, digest in self._bundle(handle, "/workspace/.ailab/preview", names, deadline, pdf_name=pdf_name, phases=phases):
@@ -471,6 +481,24 @@ class LibraryRenderer:
             phases["release_seconds"] = time.monotonic() - release_started
             phases["total_seconds"] = time.monotonic() - started
             log.info("library render lease_source=%s phases=%s", lease_source, {k: round(v, 3) for k, v in phases.items()})
+
+    def _page_text(self, lease_id: str, pdf: str) -> list[str]:
+        """The text of each printed page of the PDF the sandbox just produced.
+
+        A citation from the browser names a page of this render; for Word and Excel that page is
+        the only identity the document offers, so the text has to travel with the manifest.
+        """
+        if not pdf:
+            return []
+        try:
+            result = self._exec(lease_id, f"pdftotext -layout -enc UTF-8 -f 1 -l 40 {shlex.quote(pdf)} -", 60)
+        except (LeaseError, OSError, ValueError):
+            return []
+        if getattr(result, "exit_code", 1):
+            return []
+        # Empty pages keep their place: page N is the Nth entry, whatever it holds.
+        pages = [page.strip()[:1500] for page in (getattr(result, "stdout", "") or "").split("\f")[:40]]
+        return pages if any(pages) else []
 
     def _exec(self, handle, command, timeout):
         execution = getattr(self, "_document_execution", None)

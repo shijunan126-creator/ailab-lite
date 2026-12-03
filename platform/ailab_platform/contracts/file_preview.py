@@ -43,6 +43,9 @@ class FilePreview(BaseModel):
     pages: list[str] | None = Field(default=None, max_length=40)
     page_count: int | None = Field(default=None, ge=0)
     pdf: str | None = None  # the printed PDF behind `pages`: the viewer opens it with PDF.js
+    # The text of each printed page: a citation from the browser names a page of that PDF, and for
+    # Word and Excel that page is the only identity the document has for it.
+    pages_text: list[str] | None = Field(default=None, max_length=40)
     data: str | None = None
     image: str | None = None
     text: str | None = None
