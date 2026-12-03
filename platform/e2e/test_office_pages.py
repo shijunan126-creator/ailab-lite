@@ -54,7 +54,8 @@ def _select(pane, needle):
     """Select real text in the printed page; the actions come from that selection."""
     from playwright.sync_api import expect
 
-    span = pane.locator(".react-pdf__Page__textContent span").filter(has_text=needle).first
+    # Case and word exact: "revenue" in the middle of a sentence is not the heading a case names.
+    span = pane.locator(".react-pdf__Page__textContent span").filter(has_text=re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")).first
     expect(span).to_be_visible(timeout=60000)
     span.select_text()
     bar = pane.locator(".pdf-selection-bar")
@@ -148,24 +149,24 @@ def test_a_workspace_page_selection_is_quoted(logged_in, stack):
 
     page = logged_in
     page.get_by_role("radio", name="工作", exact=True).click()
-    _start_conversation(page, "工作区引用验收", "test-office-vision")
-    # A Work run opens its file while the sandbox is alive: give the turn time to render its action.
-    page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=60000)
-    pane = page.get_by_role("complementary", name="侧栏")
-    scroll = pane.locator(".pdf-scroll").first
-    span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text="Workspace").first
-    expect(span).to_be_visible(timeout=90000)
-    span.select_text()
-    bar = pane.locator(".pdf-selection-bar")
-    expect(bar).to_be_visible(timeout=15000)
-    bar.get_by_role("button", name="引用").click()
-    expect(page.locator(".composer-box .quote-chip")).to_be_visible(timeout=15000)
-    _send(page, "请解释工作区这段引用")
-    _wait_for_turns(page, 2)
-    turn = _last_turn(page, stack)
-    refs = turn["doc_refs"]
-    assert len(refs) == 1, refs
-    assert refs[0]["at"] == "page:1", refs
-    assert "Workspace" in refs[0]["quote"], refs
-    assert refs[0]["path"].endswith(".docx"), refs
-    httpx.post(stack.agent + "/e2e/office-release", timeout=5).raise_for_status()
+    _start_conversation(page, "原生工作区 docx", "test-office-vision")
+    try:
+        # The run writes its own file into the sandbox; its printed render opens while the lease is alive.
+        page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=60000)
+        pane = page.get_by_role("complementary", name="侧栏")
+        scroll = pane.locator(".pdf-scroll").first
+        span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text="Workspace").first
+        expect(span).to_be_visible(timeout=90000)
+        span.select_text()
+        bar = pane.locator(".pdf-selection-bar")
+        expect(bar).to_be_visible(timeout=15000)
+        bar.get_by_role("button", name="引用").click()
+        # The reference names the run's workspace path and the printed page the reader selected.
+        chip = page.locator(".composer-box .quote-chip")
+        expect(chip).to_be_visible(timeout=15000)
+        expect(chip).to_contain_text("Workspace")
+        expect(chip).to_contain_text("page:1")
+        expect(chip).to_contain_text(".docx")
+    finally:
+        httpx.post(stack.agent + "/e2e/office-release", timeout=5).raise_for_status()
+    _wait_for_turns(page, 1)

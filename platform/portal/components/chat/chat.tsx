@@ -475,6 +475,8 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   // only takes note: opening old deliveries on load would be noise. "First" means the first time
   // the conversation's detail exists, not the first time there is an HTML file — a conversation's
   // very first deck is a delivery, not history.
+  // Written during render, read by the effects and stream handlers that open a tab for the model.
+  const readingFile = useRef(false);
   const seenHtml = useRef<Map<string, string>>(new Map());
   const htmlBaselined = useRef(false);
   const hasDetail = !!detail;
@@ -491,9 +493,12 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
     if (fresh.length) {
       const last = fresh[fresh.length - 1];
       setClosedFiles((closed) => closed.filter((f) => f !== last.filename));
-      setSelected(last.filename);
-      setSourcesOn(false);
-      setReaderOn(false);
+      // A delivery opens by itself, but not on top of the document the reader chose to read.
+      if (!readingFile.current) {
+        setSelected(last.filename);
+        setSourcesOn(false);
+        setReaderOn(false);
+      }
       setPaneOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -514,25 +519,30 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   };
 
   const openFiles = previews.filter((p) => !closedFiles.includes(previewTabKey(p)));
-  function showFile(filename: string, completed?: Run) {
+  // A library document the user opened to read. A delivery or a reveal that arrives meanwhile still opens its own
+  // tab, but it must not take the page being read away: the reader keeps the file they chose.
+  readingFile.current = openFiles.some((p) => p.libraryFileId && previewTabKey(p) === selected);
+  function showFile(filename: string, completed?: Run, focus = true) {
     const kind = officeKind(filename);
     if (completed && kind) {
       const artifact = completed.artifacts?.find((a) => !a.deleted && a.filename === filename);
-      if (artifact) return showLibraryFile({ file_id: artifact.file_id, filename: artifact.filename, replacePreviewKey: filename });
+      if (artifact) return showLibraryFile({ file_id: artifact.file_id, filename: artifact.filename, replacePreviewKey: filename }, focus);
       // A closed workspace cannot be reopened; renamed deliveries have their own exact file-card identity.
       return;
     }
     setClosedFiles((closed) => closed.filter((f) => f !== filename));
-    setSelected(filename);
-    setSourcesOn(false);
-    setReaderOn(false);
+    if (focus) {
+      setSelected(filename);
+      setSourcesOn(false);
+      setReaderOn(false);
+    }
     setPaneOpen(true);
   }
-  function showLibraryFile(file: { file_id: string; filename: string; replacePreviewKey?: string | null }) {
+  function showLibraryFile(file: { file_id: string; filename: string; replacePreviewKey?: string | null }, focus = true) {
     const preview = { filename: file.filename, version: 1, libraryFileId: file.file_id };
     if (file.replacePreviewKey) setClosedFiles((closed) => [...new Set([...closed, file.replacePreviewKey!])]);
     setLibraryPreviews((previous) => previous.some((p) => p.libraryFileId === file.file_id) ? previous : [...previous, preview]);
-    showFile(previewTabKey(preview));
+    showFile(previewTabKey(preview), undefined, focus);
   }
   function closeFile(filename: string) {
     const rest = openFiles.filter((p) => previewTabKey(p) !== filename);
@@ -928,7 +938,7 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
     if (typeof payload?.file_id === "string") {
       const filename = String(payload.filename || "");
       setReveals((prev) => ({ ...prev, [`file:${payload.file_id}`]: reveal }));
-      showLibraryFile({ file_id: payload.file_id, filename });
+      showLibraryFile({ file_id: payload.file_id, filename }, !readingFile.current);
     } else if (typeof payload?.path === "string") {
       const filename = String(payload.filename || payload.path.split("/").pop());
       setReveals((prev) => ({ ...prev, [filename]: reveal }));
@@ -941,7 +951,7 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
           kind: /\.xlsx$/i.test(filename) ? "sheets" : "pages",
         }];
       });
-      showFile(filename);
+      showFile(filename, undefined, !readingFile.current);
     }
   };
   const quotes = quotesKey(id, projectId);

@@ -85,10 +85,14 @@ def test_a_document_previews_as_pages_rendered_in_a_sandbox(logged_in, stack, tm
     doc.save(data)
     name = f"weekly-{uuid.uuid4().hex[:6]}.doc"
     _upload(page, stack, tmp_path, name, data.getvalue())
+    from playwright.sync_api import expect
+
     viewer = _open(page, name)
-    image = viewer.locator(".document-scroll img").first
-    image.wait_for(timeout=90000)
-    page.wait_for_function("(img) => img.complete && img.naturalWidth > 0", arg=image.element_handle(), timeout=30000)
+    # The server render is a PDF now: its text layer is the document, so a page that laid out from the
+    # file itself carries selectable words instead of a picture of them.
+    printed = viewer.locator(".pdf-scroll").first
+    printed.locator(".react-pdf__Page__textContent span").first.wait_for(timeout=90000)
+    expect(printed).to_contain_text("项目周报")
     _shot(page, "viewer-pages")
     page.keyboard.press("Escape")
 
