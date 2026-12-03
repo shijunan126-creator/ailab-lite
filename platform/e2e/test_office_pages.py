@@ -149,7 +149,8 @@ def test_a_workspace_page_selection_is_quoted(logged_in, stack):
     page = logged_in
     page.get_by_role("radio", name="工作", exact=True).click()
     _start_conversation(page, "工作区引用验收", "test-office-vision")
-    page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=25000)
+    # A Work run opens its file while the sandbox is alive: give the turn time to render its action.
+    page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=60000)
     pane = page.get_by_role("complementary", name="侧栏")
     scroll = pane.locator(".pdf-scroll").first
     span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text="Workspace").first
