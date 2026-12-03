@@ -24,6 +24,9 @@ const PDF_OPTIONS = {
 /** A run of text the user selected in the text layer: the page it sits on, and the text itself. */
 export type PdfSelection = { at: string; text: string };
 
+/** The model pointing at places in this document (a citation the reader clicked): `page:N` of the printed render. */
+export type PdfReveal = { seq: number; targets: { at: string; quote?: string }[] };
+
 /** The page a selection starts on: react-pdf marks the wrapper with data-page-number, older builds only
  * the class, so fall back to counting the rendered pages. */
 export function selectionOf(element: HTMLElement, selection: Selection | null): PdfSelection | null {
@@ -42,11 +45,13 @@ export function selectionOf(element: HTMLElement, selection: Selection | null): 
 
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
-export default function PdfDocument({ url, title, initialPage, onSelect, children }: {
+export default function PdfDocument({ url, title, initialPage, reveal, onSelect, children }: {
   url: string;
   title: string;
   /** The printed page a citation named: the document opens there instead of at its start. */
   initialPage?: number;
+  /** A newer sequence scrolls the document to the page the model pointed at. */
+  reveal?: PdfReveal | null;
   onSelect?: (selection: PdfSelection | null) => void;
   /** Floats over the pages with the caller's own controls (the selection actions). */
   children?: React.ReactNode;
@@ -110,6 +115,23 @@ export default function PdfDocument({ url, title, initialPage, onSelect, childre
     });
     return () => cancelAnimationFrame(frame);
   }, [initialPage, pages, url]);
+
+  // A reveal is repeated for every new sequence: quoting the same page again must bring it back.
+  const revealed = useRef(0);
+  useEffect(() => {
+    if (!reveal || reveal.seq <= revealed.current || !pages) return;
+    const target = reveal.targets
+      .map((t) => Number(t.at.replace(/^(?:page|slide):/, "")))
+      .find((n) => Number.isInteger(n) && n >= 1 && n <= pages);
+    if (!target) return;
+    revealed.current = reveal.seq;
+    const frame = requestAnimationFrame(() => {
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
+      if (element) element.scrollIntoView({ block: "start" });
+      setCurrent(target);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reveal, pages]);
 
   // Which page is on screen, for the page control: the same reading as the image pages use.
   useEffect(() => {
