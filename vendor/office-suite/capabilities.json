@@ -12599,8 +12599,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:open",
@@ -12614,8 +12614,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12634,8 +12634,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-outline.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:outline",
@@ -12649,8 +12649,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12669,8 +12669,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:zoom",
@@ -12684,8 +12684,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12704,8 +12704,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-search.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:search",
@@ -12719,8 +12719,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12739,8 +12739,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:selection",
@@ -12754,8 +12754,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12774,8 +12774,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-highlight.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:reveal-highlight",
@@ -12789,8 +12789,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12809,8 +12809,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/use-view-report.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:current-view",
@@ -12824,8 +12824,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12844,8 +12844,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-capture.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:capture",
@@ -12859,8 +12859,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12879,8 +12879,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:docx:selection-reference",
@@ -12894,8 +12894,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/DocxView.tsx",
       "status": "implemented"
     },
@@ -12914,8 +12914,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:open",
@@ -12929,8 +12929,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -12949,8 +12949,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-outline.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:outline",
@@ -12964,8 +12964,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -12984,8 +12984,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:zoom",
@@ -12999,8 +12999,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13019,8 +13019,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-search.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:search",
@@ -13034,8 +13034,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13054,8 +13054,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:selection",
@@ -13069,8 +13069,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13089,8 +13089,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-highlight.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:reveal-highlight",
@@ -13104,8 +13104,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13124,8 +13124,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/use-view-report.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:current-view",
@@ -13139,8 +13139,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13159,8 +13159,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-capture.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:capture",
@@ -13174,8 +13174,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13194,8 +13194,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:xlsx:selection-reference",
@@ -13209,8 +13209,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/XlsxView.tsx",
       "status": "implemented"
     },
@@ -13229,8 +13229,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:open",
@@ -13244,8 +13244,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13264,8 +13264,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-outline.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:outline",
@@ -13279,8 +13279,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13299,8 +13299,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:zoom",
@@ -13314,8 +13314,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13334,8 +13334,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-search.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:search",
@@ -13349,8 +13349,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13369,8 +13369,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:selection",
@@ -13384,8 +13384,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13404,8 +13404,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-highlight.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:reveal-highlight",
@@ -13419,8 +13419,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13439,8 +13439,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/use-view-report.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:current-view",
@@ -13454,8 +13454,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13474,8 +13474,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-capture.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:capture",
@@ -13489,8 +13489,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13509,8 +13509,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pptx:selection-reference",
@@ -13524,8 +13524,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PptxView.tsx",
       "status": "implemented"
     },
@@ -13544,8 +13544,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:open",
@@ -13559,8 +13559,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13579,8 +13579,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-outline.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:outline",
@@ -13594,8 +13594,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13614,8 +13614,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-document.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:zoom",
@@ -13629,8 +13629,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13649,8 +13649,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-search.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:search",
@@ -13664,8 +13664,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13684,8 +13684,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:selection",
@@ -13699,8 +13699,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13719,8 +13719,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-highlight.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:reveal-highlight",
@@ -13734,8 +13734,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13754,8 +13754,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/use-view-report.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:current-view",
@@ -13769,8 +13769,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13789,8 +13789,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/lib/pdf-capture.ts",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:capture",
@@ -13804,8 +13804,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },
@@ -13824,8 +13824,8 @@
         "python": []
       },
       "evidence": [
-        "platform/portal/tests/office-view.test.tsx",
-        "platform/e2e/test_office_native.py"
+        "platform/portal/components/preview/pdf-selection-bar.tsx",
+        "platform/e2e/test_office_pages.py"
       ],
       "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
       "id": "viewer:pdf:selection-reference",
@@ -13839,8 +13839,8 @@
         "chat",
         "work"
       ],
-      "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-      "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+      "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+      "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
       "source": "office-runtime/ui/viewers/PdfView.tsx",
       "status": "implemented"
     },

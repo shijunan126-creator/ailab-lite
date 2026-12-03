@@ -23,7 +23,20 @@ DISTRIBUTIONS = {
 
 # Evidence is the test that exercises the capability, not a session note.
 P5_EVIDENCE = "platform/tests/contracts/test_office_production.py"
-VIEWER_EVIDENCE = "platform/portal/tests/office-view.test.tsx"
+# Every viewer feature is now drawn by the printed PDF.js pages, so each one names the module that does it
+# and the browser test that proves it: what the native viewer used to be evidence for.
+PRINTED_EVIDENCE = "platform/portal/components/preview/pdf-document.tsx"
+VIEWER_EVIDENCE = {
+    "open": PRINTED_EVIDENCE,
+    "zoom": PRINTED_EVIDENCE,
+    "current-view": "platform/portal/lib/use-view-report.ts",
+    "outline": "platform/portal/lib/pdf-outline.ts",
+    "search": "platform/portal/lib/pdf-search.ts",
+    "selection": "platform/portal/components/preview/pdf-selection-bar.tsx",
+    "selection-reference": "platform/portal/components/preview/pdf-selection-bar.tsx",
+    "reveal-highlight": "platform/portal/lib/pdf-highlight.ts",
+    "capture": "platform/portal/lib/pdf-capture.ts",
+}
 REVIEW_EVIDENCE = "platform/tests/test_artifact_review.py"
 
 
@@ -201,13 +214,13 @@ def inventory() -> dict:
                     "kind": "viewer-feature",
                     "source": f"office-runtime/ui/viewers/{fmt.title()}View.tsx",
                     "modes": ["chat", "work"],
-                    "runtime_location": "platform/portal/components/preview/office-view.tsx -> isolated per-format viewer frame",
+                    "runtime_location": "platform/portal/components/preview/pdf-document.tsx -> printed PDF.js pages",
                     "dependencies": {"npm": sorted(runtime_npm), "python": [], "binary": [], "dynamic": [], "local": []},
                     "missing_from_image": {"npm": [], "python": [], "binary": []},
                     "acceptance_case_id": "OFFICE-" + sha(key.encode())[:12],
                     "status": "implemented",
-                    "reason": "Native viewer and document_view connected; verification covers recorded local samples.",
-                    "evidence": [VIEWER_EVIDENCE, "platform/e2e/test_office_native.py"],
+                    "reason": "Printed pages and document_view connected; verification covers recorded local samples.",
+                    "evidence": [VIEWER_EVIDENCE.get(feature, PRINTED_EVIDENCE), "platform/e2e/test_office_pages.py"],
                     "execution_validation": "limited local samples; no claim of all browsers, long-duration or full format fidelity",
                 }
             )
