@@ -546,7 +546,7 @@ def test_office_spreadsheets_render_as_pages(api, ext):
     out = io.BytesIO()
     wb.save(out)
     fid = upload(api, f"sheet.{ext}", out.getvalue())
-    assert preview(api, fid) == {"status": "pending", "kind": "sheets"}
+    assert preview(api, fid) == {"status": "pending", "kind": "pages"}
     p = ApiClient(api)
     process_preview(fid, p.get_file(fid)["meta"]["preview_job_id"], platform=p)
     ready = preview(api, fid)

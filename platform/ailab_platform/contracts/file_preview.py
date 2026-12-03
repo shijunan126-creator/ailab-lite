@@ -130,8 +130,12 @@ def preview_kind(filename: str, content_type: str) -> str | None:
     suffix = PurePath(filename).suffix.lower()
     if suffix in PAGES or content_type.split(";")[0] == "application/pdf":
         return "pages"
-    if suffix in LOCAL_SHEETS | SANDBOX_SHEETS:
+    # A workbook prints through LibreOffice now, so its preview is pages like any other office file.
+    # Only delimited text still comes back as a grid the browser draws.
+    if suffix in {".csv", ".tsv"}:
         return "sheets"
+    if suffix in LOCAL_SHEETS | SANDBOX_SHEETS:
+        return "pages"
     if suffix in IMAGES or content_type.startswith("image/"):
         return "image"
     if suffix in TEXT or content_type.startswith("text/"):
