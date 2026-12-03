@@ -26,7 +26,13 @@ export type PdfSelection = { at: string; text: string };
 
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
-export default function PdfDocument({ url, title, onSelect }: { url: string; title: string; onSelect?: (selection: PdfSelection | null) => void }) {
+export default function PdfDocument({ url, title, onSelect, children }: {
+  url: string;
+  title: string;
+  onSelect?: (selection: PdfSelection | null) => void;
+  /** Floats over the pages with the caller's own controls (the selection actions). */
+  children?: React.ReactNode;
+}) {
   const [pages, setPages] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(720);
@@ -106,6 +112,7 @@ export default function PdfDocument({ url, title, onSelect }: { url: string; tit
         </Document>
         {pages > shown ? <div className="hint" style={{ padding: 12 }}>只显示前 {shown} 页，共 {pages} 页。</div> : null}
       </div>
+      {children}
       {/* Floats over the pages, like the native viewer's page control: the pane's title bar is the only bar. */}
       {pages ? (
         <div className="pdf-pill">
