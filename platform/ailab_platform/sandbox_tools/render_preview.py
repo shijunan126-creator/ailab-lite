@@ -45,6 +45,33 @@ def check_archive(source: Path) -> None:
             raise ValueError("archive_limit")
 
 
+def _recalc_profile(profile: Path) -> None:
+    """Make LibreOffice recalculate formulas when it loads a workbook.
+
+    Excel files default to "never recalculate" (Calc/Formula/Load
+    OOXMLRecalcMode = 1), so a sheet whose cells carry only formulas and no
+    cached result exports empty cells: the preview then shows blanks where the
+    numbers should be. 0 = always recalculate on load.
+    """
+    user = profile / "user"
+    user.mkdir(parents=True, exist_ok=True)
+    target = user / "registrymodifications.xcu"
+    if target.exists():
+        return
+    target.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<oor:items xmlns:oor="http://openoffice.org/2001/registry"'
+        ' xmlns:xs="http://www.w3.org/2001/XMLSchema"'
+        ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
+        '  <item oor:path="/org.openoffice.Office.Calc/Formula/Load">'
+        '<prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop></item>\n'
+        '  <item oor:path="/org.openoffice.Office.Calc/Formula/Load">'
+        '<prop oor:name="ODFRecalcMode" oor:op="fuse"><value>0</value></prop></item>\n'
+        '</oor:items>\n',
+        encoding="utf-8",
+    )
+
+
 def soffice(src: Path, fmt: str, outdir: Path) -> Path:
     out = outdir / f"{src.stem}.{fmt.split(':')[0]}"
     if os.environ.get("AILAB_LO_LISTENER"):
@@ -79,6 +106,7 @@ def soffice(src: Path, fmt: str, outdir: Path) -> Path:
     else:
         configured = os.environ.get("AILAB_LO_PROFILE")
     profile = Path(configured) if configured else Path(tempfile.mkdtemp(prefix="lo-profile-"))
+    _recalc_profile(profile)
     try:
         subprocess.run(
             [

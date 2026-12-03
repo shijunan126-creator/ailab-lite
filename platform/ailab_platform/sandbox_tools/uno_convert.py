@@ -35,6 +35,8 @@ def main():
     if document is None:
         raise RuntimeError("document load failed")
     try:
+        if hasattr(document, "calculateAll"):
+            document.calculateAll()
         if not filter_name and output.lower().endswith(".pdf"):
             if document.supportsService("com.sun.star.presentation.PresentationDocument"):
                 filter_name = "impress_pdf_Export"
