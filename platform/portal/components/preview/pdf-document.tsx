@@ -64,6 +64,9 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const [width, setWidth] = useState(720);
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement | null>(null);
+  // A page the reader was sent to stays the page on screen until the scroll settles: the observer that
+  // follows the reader would otherwise report the old page back while the jump is still animating.
+  const pinned = useRef(0);
 
   useEffect(() => {
     const element = box.current;
@@ -112,6 +115,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
       const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${initialPage}"]`);
       if (!element) return;
       jumped.current = key;
+      pinned.current = Date.now() + 800;
       element.scrollIntoView({ block: "start" });
       setCurrent(initialPage);
     });
@@ -129,6 +133,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     revealed.current = reveal.seq;
     const frame = requestAnimationFrame(() => {
       const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
+      pinned.current = Date.now() + 800;
       if (element) element.scrollIntoView({ block: "start" });
       setCurrent(target);
     });
@@ -157,6 +162,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     const root = box.current;
     if (!root || !pages || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
+      if (Date.now() < pinned.current) return;
       const middle = root.getBoundingClientRect().top + root.clientHeight * 0.15;
       const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => {
         const distance = (e: IntersectionObserverEntry) => Math.abs(e.boundingClientRect.top + e.boundingClientRect.height / 2 - middle);
