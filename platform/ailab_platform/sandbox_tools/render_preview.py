@@ -131,23 +131,31 @@ def soffice(src: Path, fmt: str, outdir: Path) -> Path:
     return out
 
 
-def pdf_document(src: Path, out: Path) -> dict:
-    if src.suffix.lower() == ".pdf":
-        target = out / "document.pdf"
-        shutil.copyfile(src, target)
-    else:
-        converted = soffice(src, "pdf", out)
-        target = out / "document.pdf"
-        if converted != target:
-            converted.replace(target)
-    count = None
+MAX_PAGE_TEXT = 1500
+MAX_TEXT_PAGES = 40
+
+
+def page_text(pdf: Path, count: int | None) -> list[str]:
+    """The text of each printed page, so a citation can name one of them.
+
+    The viewer selects from this very PDF, so its quote is checked against the page it read.
+    """
+    limit = min(count if count is not None else MAX_TEXT_PAGES, MAX_TEXT_PAGES)
+    if limit < 1:
+        return []
     try:
-        info = subprocess.run(["pdfinfo", str(target)], capture_output=True, text=True, timeout=15, check=True)
-        match = re.search(r"^Pages:\s+(\d+)", info.stdout, re.MULTILINE)
-        count = int(match[1]) if match else None
-    except Exception:
-        pass
-    return {"kind": "pdf", "pdf": "document.pdf", "page_count": count}
+        result = subprocess.run(
+            ["pdftotext", "-layout", "-enc", "UTF-8", "-f", "1", "-l", str(limit), str(pdf), "-"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return []  # a missing text layer must not fail a render the images already produced
+    # Empty pages keep their place: page N is the Nth entry, whatever it holds.
+    pages = [page.strip()[:MAX_PAGE_TEXT] for page in result.stdout.split("\f")[:limit]]
+    return pages if any(pages) else []
 
 
 def sheet_starts(pdf: Path) -> list[dict] | None:
@@ -215,6 +223,7 @@ def pages(src: Path, out: Path, selected: list[int] | None = None, *, save_pdf: 
         raster_seconds = time.monotonic() - raster_started
         if save_pdf and pdf.stat().st_size <= 32 * 1024 * 1024:
             shutil.copyfile(pdf, out / "document.pdf")
+        texts = page_text(pdf, count)
     names = sorted((p.name for p in out.glob("p-*.png" if png else "p-*.jpg")), key=lambda n: int(n[2:-4]))
     if selected:
         order = {page: index for index, page in enumerate(selected)}
@@ -226,6 +235,7 @@ def pages(src: Path, out: Path, selected: list[int] | None = None, *, save_pdf: 
         **({"sheet_pages": starts} if sheets else {}),
         "phases": {"convert_seconds": round(convert_seconds, 3), "raster_seconds": round(raster_seconds, 3)},
         **({"pdf_cache": "document.pdf"} if (out / "document.pdf").exists() else {}),
+        **({"pages_text": texts} if texts else {}),
     }
 
 
@@ -378,10 +388,10 @@ def main() -> int:
     try:
         check_archive(src)
         if "--pdf" in sys.argv[3:]:
-            if ext in PAGES:
-                result = pdf_document(src, out)
-            elif ext in SHEETS:
-                result = sheets(src, out)
+            # One printed document for every office format, spreadsheets included: the workspace
+            # then shows the same pages a library preview does, with the text of each of them.
+            if ext in PAGES or ext in SHEETS:
+                result = pages(src, out, save_pdf=True)
             else:
                 result = {"error": f"no PDF preview for {ext} files"}
         elif ext in SHEETS and "--sheets" in sys.argv[3:]:

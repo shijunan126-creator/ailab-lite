@@ -1141,7 +1141,19 @@ class LeaseManager:
                         )
                         total += size
                         names.append(f"{seq}/{name}")
-                    manifest.update(kind="pages", pages=names)
+                    manifest.update(kind="pages", pages=names, page_count=result.get("page_count"))
+                    if result.get("pdf_cache") == "document.pdf":
+                        self.store_file(
+                            lease,
+                            f"{outdir}/document.pdf",
+                            f"previews/{run_id}/{seq}/document.pdf",
+                            "application/pdf",
+                            min(settings.max_sandbox_read_bytes, 32 * 1024 * 1024),
+                            storage=storage,
+                        )
+                        manifest["pdf"] = f"{seq}/document.pdf"
+                    if result.get("pages_text"):
+                        manifest["pages_text"] = result["pages_text"]
                 elif result.get("kind") == "sheets":
                     self.store_file(
                         lease,
