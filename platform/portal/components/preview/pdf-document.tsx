@@ -61,8 +61,14 @@ export default function PdfDocument({ url, title, onSelect, children }: {
       if (!selection || !text || selection.rangeCount === 0) return onSelect(null);
       const anchor = selection.getRangeAt(0).startContainer;
       const node = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement;
-      const page = node?.closest("[data-page-number]")?.getAttribute("data-page-number");
-      if (!page || !element.contains(node)) return onSelect(null);
+      if (!node || !element.contains(node)) return onSelect(null);
+      // react-pdf marks the page wrapper itself in some versions and only the class in others: read the
+      // attribute when it is there, otherwise count the rendered pages.
+      const pageNode = node.closest("[data-page-number], .pdf-page");
+      if (!pageNode) return onSelect(null);
+      const marked = pageNode.getAttribute("data-page-number");
+      const page = marked ? Number(marked) : Array.from(element.querySelectorAll(".pdf-page")).indexOf(pageNode) + 1;
+      if (!page) return onSelect(null);
       onSelect({ at: `page:${page}`, text: text.slice(0, 4000) });
     };
     const clear = (event: Event) => {
