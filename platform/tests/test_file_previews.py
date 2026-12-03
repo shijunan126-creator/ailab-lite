@@ -822,9 +822,7 @@ def test_sandbox_sheet_outline_is_optional_and_never_trusted_when_malformed():
 def test_a_pages_manifest_carries_the_text_of_each_page():
     from ailab_platform.contracts.file_preview import FilePreview
 
-    manifest = FilePreview(
-        status="ready", kind="pages", pages=["p-1.jpg"], page_count=1, pdf="document.pdf", pages_text=["收入"]
-    )
+    manifest = FilePreview(status="ready", kind="pages", pages=["p-1.jpg"], page_count=1, pdf="document.pdf", pages_text=["收入"])
     assert manifest.pages_text == ["收入"]
     with pytest.raises(ValueError):
         FilePreview(

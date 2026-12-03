@@ -118,15 +118,16 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   const { models, model, setModel, levelOf, reasoning } = useModels();
   // a conversation opened before in this tab shows at once; the fresh copy replaces it when it arrives
   const [detail, setDetail] = useState<ConversationDetail | null>(() => (id ? cachedConversation(id) : null));
-  const modeInitialized = useRef(false);
+  const modeTouched = useRef(false); // the person picked one, so it is theirs from now on
   function chooseMode(next: "chat" | "work") {
-    modeInitialized.current = true;
+    modeTouched.current = true;
     setMode(next);
   }
   useEffect(() => {
-    if (!detail || modeInitialized.current) return;
-    modeInitialized.current = true;
+    if (!detail || modeTouched.current) return;
     // Copied turns retain their original mode; the fork choice governs until its first new turn.
+    // A cached copy can arrive without it: keep waiting rather than freezing the wrong choice, or
+    // every message would ask to switch a mode the conversation has already fixed.
     const ownTurn = [...detail.turns].reverse().find((turn) => !turn.result?.forked_from_run_id);
     const saved = ownTurn?.options?.mode || detail.forked_from?.mode || detail.turns.at(-1)?.options?.mode;
     if (saved === "chat" || saved === "work") setMode(saved);
@@ -946,6 +947,8 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   const quotes = quotesKey(id, projectId);
   const paneReference = useStable((ref: DocRef, label: string) => addQuote(quotes, { ref, label }));
   const paneAsk = useStable(async (question: string, ref: DocRef) => {
+    // `mode` is the conversation's own here: the effect above keeps it in step with the turns, so a
+    // question about a selection never asks the API to switch a mode that cannot change.
     await submit({ prompt: question, attachments: [], options: { mode }, steer: false, docRefs: [ref] });
   });
   const delivered = useMemo(() => {

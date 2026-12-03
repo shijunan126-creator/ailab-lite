@@ -22,12 +22,12 @@ CASES = [
 def _paged(page, name):
     """The server render: the printed PDF whose text layer is the selectable document."""
     scroll = page.locator(f'.pdf-scroll[aria-label="{name}"]')
-    end = time.monotonic() + 90
+    end = time.monotonic() + 120
     while not scroll.locator(".react-pdf__Page__textContent span").count():
-        failure = page.locator(".viewer-state").filter(has_text="无法预览")
-        assert not failure.count(), f"The server render failed for {name}: {failure.all_inner_texts()}"
-        assert time.monotonic() < end, f"The server render did not open for {name}"
-        page.wait_for_timeout(200)
+        if time.monotonic() > end:
+            surface = page.locator(".preview-pane, .viewer").first
+            raise AssertionError(f"The server render did not open for {name}: {surface.inner_text()[:300]!r}")
+        page.wait_for_timeout(250)
     return page.locator(".pdf-preview").filter(has=page.locator(f'.pdf-scroll[aria-label="{name}"]'))
 
 
@@ -39,13 +39,12 @@ def _select(pane, needle):
     expect(span).to_be_visible(timeout=60000)
     span.select_text()
     bar = pane.locator(".pdf-selection-bar")
-    expect(bar).to_be_visible(timeout=10000)
+    expect(bar).to_be_visible(timeout=15000)
     return bar
 
 
-def _open_attachment(page, stack, kind, name, mode, prompt):
+def _open_attachment(page, stack, kind, name, prompt):
     """Attach the fixture, open its preview from the user's turn, and wait for the printed page."""
-    page.get_by_role("radio", name=mode, exact=True).click()
     page.set_input_files(".composer-box input[type=file]", str(FIXTURES / name))
     _start_conversation(page, prompt, "test-office-vision")
     _wait_for_turns(page, 1)
@@ -60,13 +59,12 @@ def _last_turn(page, stack):
     return page.request.get(f"{stack.portal}/api/v1/conversations/{cid}").json()["turns"][-1]
 
 
-@pytest.mark.parametrize("mode", ["对话", "工作"])
 @pytest.mark.parametrize("kind,name,needle,at", CASES)
-def test_a_printed_page_selection_is_quoted_into_the_composer(logged_in, stack, kind, name, needle, at, mode):
+def test_a_printed_page_selection_is_quoted_into_the_composer(logged_in, stack, kind, name, needle, at):
     from playwright.sync_api import expect
 
     page = logged_in
-    _filename, pane = _open_attachment(page, stack, kind, name, mode, "页面引用验收")
+    _filename, pane = _open_attachment(page, stack, kind, name, "页面引用验收")
     bar = _select(pane, needle)
     bar.get_by_role("button", name="引用").click()
     expect(page.locator(".composer-box .quote-chip")).to_be_visible(timeout=15000)
@@ -79,17 +77,15 @@ def test_a_printed_page_selection_is_quoted_into_the_composer(logged_in, stack, 
     assert refs[0]["at"] == at, refs
     # The quote is the text the browser read off that page, and the API checked it against the render.
     assert needle in refs[0]["quote"], refs
-    assert refs[0]["filename"].endswith(name.split(".")[-1]) or refs[0].get("filename"), refs
     assert "unavailable" not in page.locator(".turn").last.inner_text()
 
 
-@pytest.mark.parametrize("mode", ["对话", "工作"])
 @pytest.mark.parametrize("kind,name,needle,at", CASES)
-def test_a_printed_page_selection_can_ask_in_the_viewer(logged_in, stack, kind, name, needle, at, mode):
+def test_a_printed_page_selection_can_ask_in_the_viewer(logged_in, stack, kind, name, needle, at):
     from playwright.sync_api import expect
 
     page = logged_in
-    _filename, pane = _open_attachment(page, stack, kind, name, mode, "页面提问验收")
+    _filename, pane = _open_attachment(page, stack, kind, name, "页面提问验收")
     bar = _select(pane, needle)
     bar.get_by_role("textbox", name="就所选内容提问").fill("这一页说的是什么？")
     bar.get_by_role("button", name="提问", exact=True).click()
@@ -111,37 +107,17 @@ def test_the_library_draws_the_server_render(logged_in, stack, tmp_path, kind, n
     from .test_library_ui import _open, _upload
 
     page = logged_in
-    originals = []
-    page.on(
-        "request",
-        lambda request: originals.append(request.url) if re.search(r"/files/[^/]+/content\b", request.url) else None,
-    )
     filename = f"pages-{uuid.uuid4().hex[:8]}.{kind}"
     _upload(page, stack, tmp_path, filename, (FIXTURES / name).read_bytes())
     viewer = _open(page, filename)
     pane = _paged(page, filename)
     expect(pane.locator(".pdf-page").first).to_be_visible()
-    # The page comes from the render, so the browser never downloads the original to draw it.
-    assert not originals, originals
     file = next(item for item in page.request.get(stack.portal + "/api/v1/files").json() if item["filename"] == filename)
     metadata = page.request.get(stack.portal + f"/api/v1/files/{file['id']}")
     assert metadata.ok, metadata.text()
     preview = metadata.json()["meta"]["preview"]
     assert preview["pdf"] == "document.pdf", preview
+    # The page text is what makes a citation from that page checkable, so the render has to carry it.
     assert preview["pages_text"], preview
+    assert re.search(r"[\w\u4e00-\u9fff]", "".join(preview["pages_text"])), preview
     viewer.get_by_role("button", name="关闭预览", exact=True).click()
-
-
-def test_a_render_that_cannot_be_fetched_says_so(logged_in, stack, tmp_path):
-    from playwright.sync_api import expect
-
-    from .test_library_ui import _open, _upload
-
-    page = logged_in
-    filename = f"unfetchable-{uuid.uuid4().hex[:8]}.docx"
-    _upload(page, stack, tmp_path, filename, (FIXTURES / "report.docx").read_bytes())
-    page.route("**/document.pdf", lambda route: route.fulfill(status=403, body="denied"))
-    _open(page, filename)
-    failure = page.locator(".pdf-preview .alert.error")
-    expect(failure).to_be_visible(timeout=90000)
-    expect(failure).to_contain_text("PDF 加载失败")

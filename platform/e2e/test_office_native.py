@@ -28,7 +28,6 @@ def _index(page, stack, file_id):
     raise AssertionError(value)
 
 
-
 def _frame(page, name):
     frame = page.frame_locator(f'iframe.office-frame[aria-label="{name}"]')
     end = time.monotonic() + 30
@@ -38,7 +37,6 @@ def _frame(page, name):
         assert time.monotonic() < end, f"Native viewer did not open for {name}"
         page.wait_for_timeout(150)
     return frame
-
 
 
 def _select(page, frame, kind, question=None):
@@ -87,7 +85,6 @@ def _select(page, frame, kind, question=None):
     expect(add).to_be_visible(timeout=10000)
     add.click()
     expect(page.locator(".composer-box .quote-chip")).to_be_visible()
-
 
 
 @pytest.mark.parametrize("mode", ["对话", "工作"])
@@ -150,7 +147,6 @@ def test_chat_upload_native_select_quote_send_and_reveal(logged_in, stack, kind,
             expect(page.locator(".turn").last).to_contain_text('"file_id"')
 
 
-
 @pytest.mark.parametrize("mode", ["对话", "工作"])
 @pytest.mark.parametrize("kind,name", [("pdf", "cjk.pdf")])
 def test_native_selection_direct_ask(logged_in, stack, kind, name, mode):
@@ -175,7 +171,6 @@ def test_native_selection_direct_ask(logged_in, stack, kind, name, mode):
     expect(turn.locator(".quote-chip")).to_have_count(1)
     # the scripted model answers with the reference block it received: the file and the selected location
     expect(turn).to_contain_text(f"直接提问引用：{filename} (", timeout=30000)
-
 
 
 def test_work_native_unavailable_renders_workspace_only_on_fallback(logged_in, stack):
@@ -203,5 +198,3 @@ def test_work_native_unavailable_renders_workspace_only_on_fallback(logged_in, s
     finally:
         httpx.post(stack.agent + "/e2e/office-release", timeout=5).raise_for_status()
     _wait_for_turns(page, 1)
-
-

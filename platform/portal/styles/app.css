@@ -712,9 +712,14 @@ button.mrow-main:hover, button.mrow-main:focus-visible { background: none; color
 .pdf-zoom { min-width: 40px; text-align: center; }
 .pdf-with-selection { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* The selection bar floats over the page, clear of the page/zoom pill at the bottom. */
-.pdf-selection-bar { position: absolute; left: 50%; bottom: 60px; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); color: var(--foreground); font-size: var(--text-xs); box-shadow: 0 6px 20px rgb(0 0 0 / 16%); }
-.pdf-selection-text { max-width: 180px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.pdf-selection-bar input { width: 170px; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); color: inherit; font-size: var(--text-xs); }
+.pdf-selection-bar { position: absolute; left: 50%; bottom: 60px; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
+.pdf-selection-text { min-width: 0; max-width: 150px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.pdf-selection-bar button { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--foreground); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.pdf-selection-bar button:hover:not(:disabled) { background: var(--subtle); color: var(--foreground); }
+.pdf-selection-bar button.primary { background: var(--primary); color: var(--primary-foreground); }
+.pdf-selection-bar button.primary:hover:not(:disabled) { background: var(--primary-hover); color: var(--primary-foreground); }
+.pdf-selection-bar button:disabled { opacity: 0.45; cursor: default; }
+.pdf-selection-bar input { min-width: 0; flex: 1 1 120px; width: min(150px, 30vw); height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); color: inherit; font-size: var(--text-xs); }
 .pdf-selection-bar input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* On a phone the viewer's bar carries up to seven controls: tighten it so the file name keeps room to be read. */
 @media (max-width: 720px) {
