@@ -1404,6 +1404,8 @@ def complete_file_preview(
             if preview.kind == "text"
             else set()
         )
+        if preview.pdf:
+            expected.add(preview.pdf)
         if thumbnail:
             expected.add("template-thumbnail.jpg")
         if preview.status == "ready" and preview.kind in {"pages", "sheets", "text"} and (not expected or set(assets) != expected):

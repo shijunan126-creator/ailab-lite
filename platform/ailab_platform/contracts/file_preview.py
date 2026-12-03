@@ -42,6 +42,7 @@ class FilePreview(BaseModel):
     kind: Literal["pages", "sheets", "image", "text"] | None = None
     pages: list[str] | None = Field(default=None, max_length=40)
     page_count: int | None = Field(default=None, ge=0)
+    pdf: str | None = None  # the printed PDF behind `pages`: the viewer opens it with PDF.js
     data: str | None = None
     image: str | None = None
     text: str | None = None
