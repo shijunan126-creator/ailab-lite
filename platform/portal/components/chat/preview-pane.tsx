@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, downloadUrl, errorMessage, FileItem, Preview, previewUrl, readerRenderUrl, type DocRef } from "../../lib/api";
 import OfficeView, { officeKind, type OfficeDoc, type OfficeReveal } from "../preview/office-view";
 import { IconDownload, IconExternal, IconPanelRight, IconX } from "../icons";
@@ -13,6 +13,7 @@ import PdfSelectionBar from "../preview/pdf-selection-bar";
 import type { PdfSelection } from "../preview/pdf-document";
 import { HtmlDocView } from "../preview/html-doc";
 import { useViewReport, type ViewPoint } from "../../lib/use-view-report";
+import type { CapturePage } from "../../lib/pdf-capture";
 import DocLoading, { loadingShape } from "../preview/doc-loading";
 import type { Source } from "../../lib/work-process";
 import { isPhone } from "../../lib/viewport";
@@ -74,6 +75,13 @@ function LibraryPane({ fileId, filename, conversationId, reveal, onReference, on
   const [error, setError] = useState("");
   const [revision, setRevision] = useState<string | null>(null);
   const [point, setPoint] = useState<ViewPoint | null>(null);
+  // get_view and capture_view both reach this pane through its view id: the binding that reports the page
+  // is the one that photographs it.
+  const capturePage = useRef<CapturePage | null>(null);
+  const keepCapture = useCallback((capture: CapturePage) => {
+    capturePage.current = capture;
+  }, []);
+  const capture = useCallback<CapturePage>((at, maxWidth) => capturePage.current?.(at, maxWidth) ?? null, []);
   useEffect(() => {
     let stale = false;
     void api<{ version?: string }>(`/v1/files/${fileId}/document`)
@@ -83,7 +91,7 @@ function LibraryPane({ fileId, filename, conversationId, reveal, onReference, on
       stale = true;
     };
   }, [fileId]);
-  useViewReport({ conversationId, source: { fileId }, version: revision, point });
+  useViewReport({ conversationId, source: { fileId }, version: revision, point, capture });
   useEffect(() => {
     const controller = new AbortController();
     setFile(null);
@@ -99,6 +107,7 @@ function LibraryPane({ fileId, filename, conversationId, reveal, onReference, on
       file={file}
       reveal={reveal}
       onView={(at, selection) => setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection }))}
+      onCapture={keepCapture}
       onReference={onReference}
       onAsk={onAsk}
     />
@@ -111,11 +120,13 @@ const WORKSPACE_POLL_MS = 1500;
  * this fallback is actually on screen, and again when the file changes (`version`). */
 function WorkspacePreview({
   preview,
+  conversationId,
   reveal,
   onReference,
   onAsk,
 }: {
   preview: Preview;
+  conversationId?: string | null;
   reveal?: OfficeReveal | null;
   onReference?: (ref: DocRef, label: string) => void;
   onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
@@ -151,7 +162,7 @@ function WorkspacePreview({
   // that with PDF.js instead of the page images, which stay as the fallback when it cannot be fetched.
   if ((rendered.kind === "pages" || rendered.kind === "pdf") && rendered.pdf) {
     const version = preview.source_version || String(preview.version ?? "");
-    return <PdfPane preview={rendered} path={preview.path} version={version} reveal={reveal} onReference={onReference} onAsk={onAsk} />;
+    return <PdfPane preview={rendered} conversationId={conversationId} path={preview.path} version={version} reveal={reveal} onReference={onReference} onAsk={onAsk} />;
   }
   return rendered.kind === "sheets" ? <Sheets src={rendered.data ? previewUrl(rendered.run_id!, rendered.data) : null} /> : rendered.kind === "pages" ? <Pages preview={rendered} /> : <div className="hint">没有可显示的文档</div>;
 }
@@ -176,6 +187,7 @@ function HtmlPane({ preview }: { preview: Preview }) {
  * cites its id, so the bar over it builds that reference instead. */
 function PdfPane({
   preview,
+  conversationId,
   path,
   version,
   reveal,
@@ -183,6 +195,7 @@ function PdfPane({
   onAsk,
 }: {
   preview: Preview;
+  conversationId?: string | null;
   path?: string;
   version?: string;
   reveal?: OfficeReveal | null;
@@ -190,8 +203,17 @@ function PdfPane({
   onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
 }) {
   const [selection, setSelection] = useState<PdfSelection | null>(null);
-  if (!preview.run_id || !preview.pdf) return <div className="hint">没有可显示的文档</div>;
+  const [point, setPoint] = useState<ViewPoint | null>(null);
+  const capturePage = useRef<CapturePage | null>(null);
+  const keepCapture = useCallback((capture: CapturePage) => {
+    capturePage.current = capture;
+  }, []);
+  const capture = useCallback<CapturePage>((at, maxWidth) => capturePage.current?.(at, maxWidth) ?? null, []);
   const runId = preview.run_id;
+  // A workspace view is authorized only while the run is running, at the file's own version: the render's
+  // sequence would be rejected, so nothing is reported until the workspace version is known.
+  useViewReport({ conversationId, source: runId && path ? { runId, path } : null, version: preview.source_version, point, capture });
+  if (!runId || !preview.pdf) return <div className="hint">没有可显示的文档</div>;
   const refOf = (picked: PdfSelection): DocRef => {
     const at = locatorOf(preview.filename, picked.at);
     // The manifest's version here is the render sequence; the citation is checked against the
@@ -202,7 +224,14 @@ function PdfPane({
       : { file_id: preview.file_id || "", version: seen, at, quote: picked.text };
   };
   return (
-    <PdfDocument url={previewUrl(runId, preview.pdf)} title={preview.filename} reveal={reveal} onSelect={onAsk || onReference ? setSelection : undefined}>
+    <PdfDocument
+      url={previewUrl(runId, preview.pdf)}
+      title={preview.filename}
+      reveal={reveal}
+      onCapture={keepCapture}
+      onSelect={onAsk || onReference ? setSelection : undefined}
+      onView={(at, selection) => setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection }))}
+    >
       {selection && (onAsk || onReference) ? (
         <PdfSelectionBar
           selection={selection}
@@ -387,7 +416,7 @@ export default function PreviewPane({
         <div className={`preview-body${current.libraryFileId ? " library-pane" : ""}${office && currentDoc ? " office-pane" : ""}`} key={currentDoc ? `${previewTabKey(current)}:${JSON.stringify(currentDoc.source)}` : previewTabKey(current) + (current.file_id || "")}>
           {(() => {
             const deliveredId = current.kind === "native" ? delivered[current.filename] : undefined;
-            const paged = current.libraryFileId || deliveredId ? <LibraryPane fileId={(current.libraryFileId || deliveredId)!} filename={current.filename} conversationId={conversationId} reveal={revealOf(current)} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "native" ? <WorkspacePreview preview={current} reveal={reveals[current.filename]} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "pages" ? <Pages preview={current} /> : current.kind === "pdf" ? <PdfPane preview={current} /> : current.kind === "sheets" ? <Sheets src={current.run_id && current.data ? previewUrl(current.run_id, current.data) : null} /> : current.kind === "html" && current.file_id ? <HtmlPane preview={current} /> : null;
+            const paged = current.libraryFileId || deliveredId ? <LibraryPane fileId={(current.libraryFileId || deliveredId)!} filename={current.filename} conversationId={conversationId} reveal={revealOf(current)} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "native" ? <WorkspacePreview preview={current} conversationId={conversationId} reveal={reveals[current.filename]} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "pages" ? <Pages preview={current} /> : current.kind === "pdf" ? <PdfPane preview={current} /> : current.kind === "sheets" ? <Sheets src={current.run_id && current.data ? previewUrl(current.run_id, current.data) : null} /> : current.kind === "html" && current.file_id ? <HtmlPane preview={current} /> : null;
             // Only PDF keeps the native viewer: Word, Excel and PowerPoint come from the server render,
             // so the pane shows the same printed pages everywhere instead of a second OOXML renderer.
             const native = !!office && !!currentDoc && currentDoc.kind === "pdf";
