@@ -799,3 +799,18 @@ input.schedule-date {
 .pdf-find button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; line-height: 1; cursor: pointer; }
 .pdf-find button:hover:not(:disabled) { background: var(--subtle); }
 .pdf-find button:disabled { opacity: .4; cursor: default; }
+
+/* The page list and the bookmarks of a printed document, over its pages (components/preview/pdf-thumb.tsx). */
+.pdf-drawer { position: absolute; top: 8px; bottom: 44px; left: 8px; z-index: 4; display: flex; width: 152px; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
+.pdf-drawer-tabs { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--border); }
+.pdf-drawer-tabs button { flex: 1 1 auto; height: 24px; padding: 0 6px; border: 0; border-radius: calc(var(--radius) - 2px); background: transparent; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+.pdf-drawer-tabs button[aria-selected="true"] { background: var(--subtle); color: var(--foreground); }
+.pdf-drawer-tabs .pdf-drawer-close { flex: none; width: 24px; }
+.pdf-thumbs { display: flex; flex: 1; flex-direction: column; gap: 6px; overflow: auto; padding: 6px; }
+.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+.pdf-thumb canvas { display: block; width: 100%; border: 1px solid var(--border); border-radius: 2px; background: #fff; }
+.pdf-thumb.on { border-color: var(--ring); color: var(--foreground); }
+.pdf-outline { flex: 1; overflow: auto; padding: 4px 0; }
+.pdf-outline-item { display: block; width: 100%; overflow: hidden; padding: 5px 10px; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.pdf-outline-item:hover { background: var(--subtle); }
+.pdf-drawer-note { padding: 10px; }

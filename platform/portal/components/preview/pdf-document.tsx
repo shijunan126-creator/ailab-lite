@@ -6,8 +6,10 @@ import "react-pdf/dist/Page/TextLayer.css";
 import DocLoading from "./doc-loading";
 import { capturePdfPage, type CapturePage } from "../../lib/pdf-capture";
 import { REVEAL_HIGHLIGHT, SEARCH_HIGHLIGHT, clearHighlight, markQuote } from "../../lib/pdf-highlight";
+import { outlineOf, type OutlineEntry, type OutlineSource } from "../../lib/pdf-outline";
 import { searchDocument, type PdfHit, type SearchablePdf } from "../../lib/pdf-search";
-import { IconSearch } from "../icons";
+import PdfThumb, { type ThumbSource } from "./pdf-thumb";
+import { IconPages, IconSearch } from "../icons";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -75,6 +77,9 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const [hits, setHits] = useState<PdfHit[]>([]);
   const [hitAt, setHitAt] = useState(0);
   const [searching, setSearching] = useState(false);
+  // The page list and the document's own bookmarks, both drawn from the document already open.
+  const [drawer, setDrawer] = useState<"pages" | "outline" | null>(null);
+  const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const loaded = useRef<SearchablePdf | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   // A page the reader was sent to stays the page on screen until the scroll settles: the observer that
@@ -225,6 +230,19 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [find, term]);
 
+  // The bookmarks are read the first time the navigation is opened, not for every document that is shown.
+  useEffect(() => {
+    const pdf = loaded.current;
+    if (drawer !== "outline" || outline || !pdf) return;
+    let stale = false;
+    void outlineOf(pdf as unknown as OutlineSource)
+      .then((entries) => !stale && setOutline(entries))
+      .catch(() => !stale && setOutline([]));
+    return () => {
+      stale = true;
+    };
+  }, [drawer, outline]);
+
   // Which page is on screen, for the page control: the same reading as the image pages use.
   useEffect(() => {
     const root = box.current;
@@ -306,6 +324,44 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           </button>
         </div>
       ) : null}
+      {drawer ? (
+        <div className="pdf-drawer" aria-label="文档导航">
+          <div className="pdf-drawer-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={drawer === "pages"} onClick={() => setDrawer("pages")}>
+              缩略图
+            </button>
+            <button type="button" role="tab" aria-selected={drawer === "outline"} onClick={() => setDrawer("outline")}>
+              目录
+            </button>
+            <button type="button" className="pdf-drawer-close" onClick={() => setDrawer(null)} aria-label="关闭导航">
+              ×
+            </button>
+          </div>
+          {drawer === "pages" ? (
+            <div className="pdf-thumbs">
+              {loaded.current
+                ? Array.from({ length: Math.min(shown, 60) }, (_, index) => (
+                    <PdfThumb key={index + 1} pdf={loaded.current as unknown as ThumbSource} page={index + 1} width={96} active={current === index + 1} onPick={jumpTo} />
+                  ))
+                : null}
+            </div>
+          ) : (
+            <div className="pdf-outline">
+              {outline === null ? (
+                <div className="hint pdf-drawer-note">正在读取目录…</div>
+              ) : outline.length ? (
+                outline.map((entry, index) => (
+                  <button key={`${entry.page}:${index}`} type="button" className="pdf-outline-item" style={{ paddingLeft: 10 + entry.depth * 12 }} onClick={() => jumpTo(entry.page)}>
+                    {entry.title}
+                  </button>
+                ))
+              ) : (
+                <div className="hint pdf-drawer-note">这份文档没有目录</div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : null}
       <div className="pdf-scroll" ref={box} aria-label={title}>
         {error ? <div className="alert error">{error}</div> : null}
         {/* suspense={false}: keep the inline loading spinner and error message; react-pdf 11 otherwise throws into an Error Boundary. */}
@@ -350,6 +406,9 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           </button>
           <button type="button" onClick={() => setFind(!find)} aria-label="在文档中查找" aria-pressed={find}>
             <IconSearch size={14} />
+          </button>
+          <button type="button" onClick={() => setDrawer(drawer ? null : "pages")} aria-label="页面列表与目录" aria-pressed={!!drawer}>
+            <IconPages size={14} />
           </button>
         </div>
       ) : null}
