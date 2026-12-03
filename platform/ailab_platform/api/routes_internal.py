@@ -1443,8 +1443,8 @@ def complete_file_preview(
             from ..models import RenderedPage
 
             for name, asset in assets.items():
-                if name == "template-thumbnail.jpg":
-                    continue
+                if name in {"template-thumbnail.jpg", preview.pdf}:
+                    continue  # not a page: the template thumbnail and the PDF that produced them
                 page = int(name[2:-4])
                 existing = db.get(RenderedPage, (file.id, page, "poppler-1280-v1"))
                 if existing:
