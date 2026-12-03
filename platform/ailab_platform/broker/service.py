@@ -1101,7 +1101,7 @@ class LeaseManager:
             self._save(latest)
         return manifests
 
-    def _render_preview(self, lease: dict, path: str, seq: int, *, storage=None) -> dict:
+    def _render_preview(self, lease: dict, path: str, seq: int, *, storage=None, legacy: bool = False) -> dict:
         sandbox_id, run_id = lease["sandbox_id"], lease["run_id"]
         self._provider_call("put_file", sandbox_id, PREVIEW_SCRIPT, RENDER_PREVIEW.read_bytes())
         outdir = f"/workspace/.ailab/preview-{uuid.uuid4().hex}"
@@ -1109,8 +1109,9 @@ class LeaseManager:
         try:
             filename = Path(path).name
             started = time.perf_counter()
+            flag = "--pdf-legacy" if legacy else "--pdf"
             res = self._provider_call(
-                "exec", sandbox_id, f"timeout -k 2 65s python {PREVIEW_SCRIPT} {shlex.quote(path)} {outdir} --pdf", 70
+                "exec", sandbox_id, f"timeout -k 2 65s python {PREVIEW_SCRIPT} {shlex.quote(path)} {outdir} {flag}", 70
             )
             try:
                 result = json.loads((res.stdout.strip().splitlines() or ["{}"])[-1])
@@ -1213,6 +1214,11 @@ class LeaseManager:
                 manifest.update(filename=filename)
                 # The render sequence names the assets; the file's own version is what a citation checks.
                 manifest["source_version"] = version
+                if manifest.get("error"):
+                    # A render that cannot print must not leave the pane empty: try the older shape once.
+                    log.warning("workspace preview fell back to the legacy render for %s: %s", filename, manifest["error"])
+                    manifest = self._render_preview(latest, snapshot, seq, storage=writer, legacy=True)
+                    manifest.update(filename=filename, source_version=version, fallback="legacy")
                 manifest.pop("path", None)
                 if not manifest.get("error"):
                     writer.put_bytes(key, json.dumps(manifest).encode(), "application/json")

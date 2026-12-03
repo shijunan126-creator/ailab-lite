@@ -158,6 +158,24 @@ def page_text(pdf: Path, count: int | None) -> list[str]:
     return pages if any(pages) else []
 
 
+def pdf_only(src: Path, out: Path) -> dict:
+    """The document as a PDF and nothing else: the shape this tool produced before page images."""
+    target = out / "document.pdf"
+    if src.suffix.lower() == ".pdf":
+        shutil.copyfile(src, target)
+    else:
+        converted = soffice(src, "pdf", out)
+        if converted != target:
+            converted.replace(target)
+    try:
+        info = subprocess.run(["pdfinfo", str(target)], capture_output=True, text=True, timeout=15, check=True)
+        match = re.search(r"^Pages:\s+(\d+)", info.stdout, re.MULTILINE)
+        count = int(match[1]) if match else None
+    except Exception:
+        count = None
+    return {"kind": "pdf", "pdf": "document.pdf", "page_count": count}
+
+
 def sheet_starts(pdf: Path) -> list[dict] | None:
     """First rendered page of each printed sheet, from the bookmark Calc writes per sheet.
 
@@ -387,7 +405,11 @@ def main() -> int:
     ext = src.suffix.lower()
     try:
         check_archive(src)
-        if "--pdf" in sys.argv[3:]:
+        if "--pdf-legacy" in sys.argv[3:]:
+            # The printed-document render failed: produce what the workspace used to get, so a
+            # preview still opens - a grid for a spreadsheet, a bare PDF for everything else.
+            result = sheets(src, out) if ext in SHEETS else pdf_only(src, out)
+        elif "--pdf" in sys.argv[3:]:
             # One printed document for every office format, spreadsheets included: the workspace
             # then shows the same pages a library preview does, with the text of each of them.
             if ext in PAGES or ext in SHEETS:
