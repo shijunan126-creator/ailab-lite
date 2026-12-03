@@ -227,7 +227,7 @@ export function PagedPreview({
       // The server also keeps the printed PDF: PDF.js gives text selection, search and zoom over the
       // same LibreOffice layout, and the page images remain the fallback when it cannot be fetched.
       return preview.pdf ? (
-        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} onSelect={onAsk || onReference ? setSelection : undefined}>
+        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} initialPage={page} onSelect={onAsk || onReference ? setSelection : undefined}>
           {selection && (onAsk || onReference) ? (
             <PdfSelectionBar
               selection={selection}
