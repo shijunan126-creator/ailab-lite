@@ -21,6 +21,9 @@ import { DocTools, DocToolsSlot } from "./doc-tools";
 
 // A small file renders in a fraction of a second: the first checks come soon, then back off to the steady interval.
 const POLL_FIRST_MS = 300;
+/** Above this a PDF is left to the server's page images: a browser holding several copies of a huge file is worse
+ * than losing its text layer. */
+const MAX_PRINTED_PDF = 64 * 1024 * 1024;
 const POLL_MS = 1500;
 
 /** Where a viewed file's preview comes from: the user's own library, or a share someone opened to them (`shareId`). */
@@ -215,27 +218,43 @@ export function PagedPreview({
   const label = (picked: PdfSelection) => `${file.filename} · ${picked.at}`;
   const canPreview = file.status === "ready" || (file.status === "pending" && file.meta?.scan?.verdict === "clean");
   if (!canPreview) return <Unavailable file={file} />;
+  // A PDF already is the printed document: PDF.js opens the file itself, so it keeps the text layer, search and
+  // zoom the browser viewer had instead of the page images the renderer makes of the other formats.
+  const printed =
+    /\.pdf$/i.test(file.filename) && file.download_url && file.size <= MAX_PRINTED_PDF
+      ? downloadUrl(file.download_url)
+      : preview?.pdf
+        ? source.asset(file.id, preview.pdf)
+        : "";
+  if (printed) {
+    return (
+      <PdfDocument
+        url={printed}
+        title={file.filename}
+        initialPage={page}
+        reveal={reveal}
+        onView={onView}
+        onCapture={onCapture}
+        onSelect={onAsk || onReference ? setSelection : undefined}
+      >
+        {selection && (onAsk || onReference) ? (
+          <PdfSelectionBar
+            selection={selection}
+            onReference={onReference ? async (picked) => onReference(await refOf(picked), label(picked)) : undefined}
+            onAsk={onAsk ? async (question, picked) => { await onAsk(question, await refOf(picked), label(picked)); } : undefined}
+            onDone={() => setSelection(null)}
+          />
+        ) : null}
+      </PdfDocument>
+    );
+  }
   if (!preview || (preview.status === "pending" && !(preview.kind === "pages" && preview.pages?.length))) return <DocLoading shape={loadingShape(file.filename)} />;
   if (preview.status === "pending" && preview.kind === "pages") return <PageScroll file={file} preview={preview} page={page} />;
   if (preview.status !== "ready") return <Unavailable file={file} reason={preview.status === "failed" ? preview.reason : undefined} />;
   switch (preview.kind) {
     case "pages":
-      // The server also keeps the printed PDF: PDF.js gives text selection, search and zoom over the
-      // same LibreOffice layout, and the page images remain the fallback when it cannot be fetched.
-      return preview.pdf ? (
-        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} initialPage={page} reveal={reveal} onView={onView} onCapture={onCapture} onSelect={onAsk || onReference ? setSelection : undefined}>
-          {selection && (onAsk || onReference) ? (
-            <PdfSelectionBar
-              selection={selection}
-              onReference={onReference ? async (picked) => onReference(await refOf(picked), label(picked)) : undefined}
-              onAsk={onAsk ? async (question, picked) => { await onAsk(question, await refOf(picked), label(picked)); } : undefined}
-              onDone={() => setSelection(null)}
-            />
-          ) : null}
-        </PdfDocument>
-      ) : (
-        <PageScroll file={file} preview={preview} page={page} />
-      );
+      // No printed PDF to open above: the page images are what the renderer made of this file.
+      return <PageScroll file={file} preview={preview} page={page} />;
     case "sheets":
       return (
         <div className="viewer-sheet">

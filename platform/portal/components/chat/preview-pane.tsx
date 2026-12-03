@@ -127,7 +127,8 @@ function WorkspacePreview({
   if (!rendered) return <DocLoading shape={loadingShape(preview.filename)} />;
   // The workspace render now prints a PDF and the text of each page, exactly like a library one: open
   // that with PDF.js instead of the page images, which stay as the fallback when it cannot be fetched.
-  if ((rendered.kind === "pages" || rendered.kind === "pdf") && rendered.pdf) {
+  // A PDF is its own printed document, so it opens even when the renderer only produced page images of it.
+  if ((rendered.kind === "pages" || rendered.kind === "pdf") && (rendered.pdf || /\.pdf$/i.test(preview.filename))) {
     const version = preview.source_version || String(preview.version ?? "");
     return <PdfPane preview={rendered} conversationId={conversationId} path={preview.path} version={version} reveal={reveal} onReference={onReference} onAsk={onAsk} />;
   }
@@ -180,7 +181,13 @@ function PdfPane({
   // A workspace view is authorized only while the run is running, at the file's own version: the render's
   // sequence would be rejected, so nothing is reported until the workspace version is known.
   useViewReport({ conversationId, source: runId && path ? { runId, path } : null, version: preview.source_version, point, capture });
-  if (!runId || !preview.pdf) return <div className="hint">没有可显示的文档</div>;
+  // A PDF prints itself; every other kind opens the PDF the renderer printed from it.
+  const printed = preview.pdf
+    ? previewUrl(runId ?? "", preview.pdf)
+    : /\.pdf$/i.test(preview.filename) && runId && path
+      ? downloadUrl(`/v1/runs/${runId}/workspace/content?path=${encodeURIComponent(path.replace(/^\/workspace\//, ""))}`)
+      : "";
+  if (!runId || !printed) return <div className="hint">没有可显示的文档</div>;
   const refOf = (picked: PdfSelection): DocRef => {
     const at = locatorOf(preview.filename, picked.at);
     // The manifest's version here is the render sequence; the citation is checked against the
@@ -192,7 +199,7 @@ function PdfPane({
   };
   return (
     <PdfDocument
-      url={previewUrl(runId, preview.pdf)}
+      url={printed}
       title={preview.filename}
       reveal={reveal}
       onCapture={keepCapture}
