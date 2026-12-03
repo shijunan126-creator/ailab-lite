@@ -137,6 +137,8 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   const [libraryPreviews, setLibraryPreviews] = useState<PanePreview[]>([]);
   const [paneOpen, setPaneOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  // Written during render, read by the effects and stream handlers that open a tab for the model.
+  const showingTab = useRef(false);
   const [closedFiles, setClosedFiles] = useState<string[]>([]); // preview tabs closed one by one
   const [paneSources, setPaneSources] = useState<PaneSources | null>(null); // a turn's sources: a pane tab on wide screens
   const [sourcesOn, setSourcesOn] = useState(false); // that tab is the one shown
@@ -351,7 +353,7 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
             const finished = d?.turns.find((t) => t.id === run.id);
             if (!file || finished?.status !== "succeeded" || controller.signal.aborted) return;
             if (isPhone()) return; // on a phone the pane covers the chat: the file card opens it
-            showFileRef.current(file, finished);
+            showFileRef.current(file, finished, !showingTab.current);
           });
           conversationsChanged();
         },
@@ -475,8 +477,6 @@ export default function Chat({ id, project, targetRun }: { id: string | null; pr
   // only takes note: opening old deliveries on load would be noise. "First" means the first time
   // the conversation's detail exists, not the first time there is an HTML file — a conversation's
   // very first deck is a delivery, not history.
-  // Written during render, read by the effects and stream handlers that open a tab for the model.
-  const showingTab = useRef(false);
   const seenHtml = useRef<Map<string, string>>(new Map());
   const htmlBaselined = useRef(false);
   const hasDetail = !!detail;
