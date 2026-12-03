@@ -117,19 +117,13 @@ const pane = (preview: Preview, delivered: Record<string, string> = {}) => ({
 });
 const native = { filename: "草稿.docx", path: "/workspace/outputs/草稿.docx", run_id: "r1", version: 2, kind: "native" as const };
 
-test("a Work file opens natively; the workspace render is asked for only when the native viewer cannot show it", async () => {
-  routes["/workspace/document"] = () => json(ready);
-  const view = render(<PreviewPane {...pane(native)} />);
-  await frameBridge("草稿.docx");
-  expect(asked("/v1/runs/r1/workspace/document?path=outputs%2F")).toHaveLength(1);
-  expect(asked("/workspace/preview")).toEqual([]);
-  view.unmount();
-  fetched = [];
-  routes["/workspace/document"] = () => json({ ...ready, native: false });
+test("a Work Office file always asks the workspace render; a delivered one reads its library preview", async () => {
   routes["/workspace/preview"] = () => json({ filename: "草稿.docx", version: 2, kind: "pdf", pdf: "2/document.pdf" });
-  render(<PreviewPane {...pane(native)} />);
+  const view = render(<PreviewPane {...pane(native)} />);
   await waitFor(() => expect(screen.getByText("pdf:草稿.docx")).toBeTruthy());
   expect(asked("/v1/runs/r1/workspace/preview?path=outputs%2F")).toHaveLength(1);
+  expect(asked("/workspace/document")).toEqual([]);
+  view.unmount();
 });
 
 test("a failed workspace render says so; a delivered file falls back to its library preview", async () => {
