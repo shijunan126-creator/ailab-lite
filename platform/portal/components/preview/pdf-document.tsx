@@ -45,13 +45,15 @@ export function selectionOf(element: HTMLElement, selection: Selection | null): 
 
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
-export default function PdfDocument({ url, title, initialPage, reveal, onSelect, children }: {
+export default function PdfDocument({ url, title, initialPage, reveal, onSelect, onView, children }: {
   url: string;
   title: string;
   /** The printed page a citation named: the document opens there instead of at its start. */
   initialPage?: number;
   /** A newer sequence scrolls the document to the page the model pointed at. */
   reveal?: PdfReveal | null;
+  /** Reports where the reader is: the page on screen, and the run of text they last selected. */
+  onView?: (at: string, selection: PdfSelection | null) => void;
   onSelect?: (selection: PdfSelection | null) => void;
   /** Floats over the pages with the caller's own controls (the selection actions). */
   children?: React.ReactNode;
@@ -132,6 +134,23 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     });
     return () => cancelAnimationFrame(frame);
   }, [reveal, pages]);
+
+  // Where the reader is, for the model: the page on screen and the text they last selected.
+  const picked = useRef<PdfSelection | null>(null);
+  useEffect(() => {
+    if (onView && current) onView(`page:${current}`, picked.current);
+  }, [current, onView]);
+  useEffect(() => {
+    if (!onSelect) return;
+    const element = box.current;
+    if (!element) return;
+    const watch = () => {
+      picked.current = selectionOf(element, window.getSelection());
+      if (onView && current) onView(`page:${current}`, picked.current);
+    };
+    document.addEventListener("selectionchange", watch);
+    return () => document.removeEventListener("selectionchange", watch);
+  }, [onSelect, onView, current]);
 
   // Which page is on screen, for the page control: the same reading as the image pages use.
   useEffect(() => {
