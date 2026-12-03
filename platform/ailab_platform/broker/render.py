@@ -438,7 +438,7 @@ class LibraryRenderer:
             else:
                 raise LeaseError("invalid_render_output")
             pdf_name = manifest.get("pdf_cache")
-            if pdf_name is not None and (pdf_name != "document.pdf" or not cache_key or cached_pdf or kind != "pages"):
+            if pdf_name is not None and (pdf_name != "document.pdf" or kind != "pages"):
                 raise LeaseError("invalid_render_output")
             if pdf_name:
                 names = [*names, pdf_name]
@@ -449,7 +449,8 @@ class LibraryRenderer:
             export_started = time.monotonic()
             for name, local, digest in self._bundle(handle, "/workspace/.ailab/preview", names, deadline, pdf_name=pdf_name, phases=phases):
                 is_pdf = name == pdf_name
-                key = cache_key if is_pdf else f"derived/{file_id}/preview/{job_id}/{name}"
+                # A conversion reused from the shared cache already owns a key; a fresh one lands with the job.
+                key = cache_key if (is_pdf and cache_key) else f"derived/{file_id}/preview/{job_id}/{name}"
                 self.storage.put_file(key, local, "application/pdf" if is_pdf else mime)
                 assets[name] = {"key": key, "content_type": "application/pdf" if is_pdf else mime, "sha256": digest}
                 if not is_pdf and kind == "pages" and name != "template-thumbnail.jpg":
