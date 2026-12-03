@@ -46,3 +46,9 @@
   --shadow-float: var(--shadow-float);
   --shadow-overlay: var(--shadow-overlay);
 }
+
+/* The quote a citation names, marked in the printed page's text layer (lib/pdf-highlight.ts). */
+::highlight(ailab-reveal) {
+  background-color: #fde68a;
+  color: #78350f;
+}

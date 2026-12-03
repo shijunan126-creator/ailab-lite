@@ -5,6 +5,9 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
 import DocLoading from "./doc-loading";
 import { capturePdfPage, type CapturePage } from "../../lib/pdf-capture";
+import { REVEAL_HIGHLIGHT, SEARCH_HIGHLIGHT, clearHighlight, markQuote } from "../../lib/pdf-highlight";
+import { searchDocument, type PdfHit, type SearchablePdf } from "../../lib/pdf-search";
+import { IconSearch } from "../icons";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -66,6 +69,13 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(720);
   const [error, setError] = useState("");
+  // A browser search: the words, the pages that hold them, and which of those is on screen.
+  const [find, setFind] = useState(false);
+  const [term, setTerm] = useState("");
+  const [hits, setHits] = useState<PdfHit[]>([]);
+  const [hitAt, setHitAt] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const loaded = useRef<SearchablePdf | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   // A page the reader was sent to stays the page on screen until the scroll settles: the observer that
   // follows the reader would otherwise report the old page back while the jump is still animating.
@@ -134,19 +144,39 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const revealed = useRef(0);
   useEffect(() => {
     if (!reveal || reveal.seq <= revealed.current || !pages) return;
-    const target = reveal.targets
-      .map((t) => Number(t.at.replace(/^(?:page|slide):/, "")))
-      .find((n) => Number.isInteger(n) && n >= 1 && n <= pages);
+    const named = reveal.targets.find((target) => {
+      const page = Number(target.at.replace(/^(?:page|slide):/, ""));
+      return Number.isInteger(page) && page >= 1 && page <= pages;
+    });
+    const target = named ? Number(named.at.replace(/^(?:page|slide):/, "")) : 0;
     if (!target) return;
     revealed.current = reveal.seq;
+    clearHighlight(REVEAL_HIGHLIGHT);
     const frame = requestAnimationFrame(() => {
       const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
       pinned.current = Date.now() + 800;
       if (element) element.scrollIntoView({ block: "start" });
       setCurrent(target);
     });
-    return () => cancelAnimationFrame(frame);
+    // The text of a page is drawn a frame or two after its wrapper, so the quote is looked for a few times
+    // and then left alone: a page that never renders simply ends up without the mark.
+    const quote = named?.quote;
+    let tries = 0;
+    const timer = quote
+      ? setInterval(() => {
+          const page = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
+          if (page && markQuote(page, quote)) clearInterval(timer);
+          else if (++tries >= 8) clearInterval(timer);
+        }, 150)
+      : undefined;
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer) clearInterval(timer);
+    };
   }, [reveal, pages]);
+
+  // The mark belongs to the page that was open, not to the next document this pane shows.
+  useEffect(() => () => clearHighlight(), []);
 
   // Where the reader is, for the model: the page on screen and the text they last selected.
   const picked = useRef<PdfSelection | null>(null);
@@ -165,6 +195,36 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     return () => document.removeEventListener("selectionchange", watch);
   }, [onSelect, onView, current]);
 
+  // A search asks every page for its text; a newer term abandons the older walk instead of joining it.
+  useEffect(() => {
+    setHits([]);
+    setHitAt(0);
+    const pdf = loaded.current;
+    if (!find || !term.trim() || !pdf) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSearching(true);
+      searchDocument(pdf, term, controller.signal)
+        .then((found) => {
+          if (controller.signal.aborted) return;
+          setHits(found);
+          setHitAt(0);
+          if (found.length) jumpTo(found[0].page, term);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!controller.signal.aborted) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      setSearching(false);
+    };
+    // The walk itself is not a dependency: only a new term or the document being opened starts one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [find, term]);
+
   // Which page is on screen, for the page control: the same reading as the image pages use.
   useEffect(() => {
     const root = box.current;
@@ -182,9 +242,70 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     return () => observer.disconnect();
   }, [pages]);
 
+  /** Shows a page and marks the words that were looked for on it, the way a reveal marks a quote. */
+  function jumpTo(page: number, quote?: string) {
+    pinned.current = Date.now() + 800;
+    setCurrent(page);
+    clearHighlight(SEARCH_HIGHLIGHT);
+    requestAnimationFrame(() => {
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${page}"]`);
+      if (element) element.scrollIntoView({ block: "start" });
+    });
+    if (!quote) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${page}"]`);
+      if (element && markQuote(element, quote, SEARCH_HIGHLIGHT)) clearInterval(timer);
+      else if (++tries >= 8) clearInterval(timer);
+    }, 150);
+  }
+
+  function step(by: number) {
+    if (!hits.length) return;
+    const next = (hitAt + by + hits.length) % hits.length;
+    setHitAt(next);
+    jumpTo(hits[next].page, term);
+  }
+
   const shown = Math.min(pages, 40);
   return (
     <div className="pdf-preview">
+      {find ? (
+        <div className="pdf-find" role="search">
+          <IconSearch size={14} />
+          <input
+            value={term}
+            autoFocus
+            onChange={(event) => setTerm(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") step(event.shiftKey ? -1 : 1);
+              if (event.key === "Escape") setFind(false);
+            }}
+            placeholder="在文档中查找"
+            aria-label="在文档中查找"
+          />
+          <span className="pdf-find-count" aria-live="polite">
+            {searching ? "…" : term.trim() ? (hits.length ? `${hitAt + 1} / ${hits.length}` : "无结果") : ""}
+          </span>
+          <button type="button" onClick={() => step(-1)} disabled={!hits.length} aria-label="上一个结果">
+            ↑
+          </button>
+          <button type="button" onClick={() => step(1)} disabled={!hits.length} aria-label="下一个结果">
+            ↓
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFind(false);
+              setTerm("");
+              clearHighlight(SEARCH_HIGHLIGHT);
+            }}
+            aria-label="关闭查找"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <div className="pdf-scroll" ref={box} aria-label={title}>
         {error ? <div className="alert error">{error}</div> : null}
         {/* suspense={false}: keep the inline loading spinner and error message; react-pdf 11 otherwise throws into an Error Boundary. */}
@@ -192,8 +313,9 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           file={url}
           options={PDF_OPTIONS}
           suspense={false}
-          onLoadSuccess={({ numPages }) => {
-            setPages(numPages);
+          onLoadSuccess={(pdf) => {
+            loaded.current = pdf as unknown as SearchablePdf;
+            setPages(pdf.numPages);
             setError("");
           }}
           onLoadError={(reason) => setError(`PDF 加载失败：${reason?.message || reason}`)}
@@ -225,6 +347,9 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           <span className="pdf-zoom">{Math.round(zoom * 100)}%</span>
           <button type="button" onClick={() => setZoom((value) => Math.min(2, Math.round((value + 0.1) * 10) / 10))} aria-label="放大" disabled={zoom >= 2}>
             +
+          </button>
+          <button type="button" onClick={() => setFind(!find)} aria-label="在文档中查找" aria-pressed={find}>
+            <IconSearch size={14} />
           </button>
         </div>
       ) : null}
