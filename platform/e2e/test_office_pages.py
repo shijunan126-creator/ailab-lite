@@ -36,6 +36,15 @@ def _manifest_of(page, stack, name):
         return f"<manifest unavailable: {exc}>"
 
 
+def _tabs(page):
+    """What the pane is showing: every open tab and which one is on screen."""
+    return page.evaluate(
+        """() => [...document.querySelectorAll('.preview-pane .pane-tab-name')].map(
+             (t) => [t.textContent, t.getAttribute('aria-selected')]).concat(
+             [...document.querySelectorAll('.pdf-scroll')].map((s) => ['scroll', s.getAttribute('aria-label')]))"""
+    )
+
+
 def _paged(page, stack, name):
     """The server render: the printed PDF whose text layer is the selectable document."""
     scroll = page.locator(f'.pdf-scroll[aria-label="{name}"]')
@@ -44,7 +53,8 @@ def _paged(page, stack, name):
         if time.monotonic() > end:
             surface = page.locator(".preview-pane, .viewer").first
             raise AssertionError(
-                f"The server render did not open for {name}: pane={surface.inner_text()[:200]!r} manifest={_manifest_of(page, stack, name)}"
+                f"The server render did not open for {name}: tabs={_tabs(page)} "
+                f"pane={surface.inner_text()[:160]!r} manifest={_manifest_of(page, stack, name)}"
             )
         page.wait_for_timeout(250)
     return page.locator(".pdf-preview").filter(has=page.locator(f'.pdf-scroll[aria-label="{name}"]'))
@@ -155,7 +165,8 @@ def test_a_workspace_page_selection_is_quoted(logged_in, stack):
         page.get_by_role("button", name=re.compile("^打开预览")).click(timeout=60000)
         pane = page.get_by_role("complementary", name="侧栏")
         scroll = pane.locator(".pdf-scroll").first
-        span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text="Workspace").first
+        # Case exact: the fixture's other paragraph says "workspace" in lower case.
+        span = scroll.locator(".react-pdf__Page__textContent span").filter(has_text=re.compile("Workspace quote")).first
         expect(span).to_be_visible(timeout=90000)
         span.select_text()
         bar = pane.locator(".pdf-selection-bar")

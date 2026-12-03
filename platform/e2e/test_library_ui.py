@@ -91,7 +91,9 @@ def test_a_document_previews_as_pages_rendered_in_a_sandbox(logged_in, stack, tm
     # The server render is a PDF now: its text layer is the document, so a page that laid out from the
     # file itself carries selectable words instead of a picture of them.
     printed = viewer.locator(".pdf-scroll").first
-    printed.locator(".react-pdf__Page__textContent span").first.wait_for(timeout=90000)
+    # The layer opens with the empty spans that mark the PDF's structure, so the assertion waits for the
+    # span that carries the document's own words: the text a citation from this page is checked against.
+    printed.locator(".react-pdf__Page__textContent span").filter(has_text="项目周报").first.wait_for(timeout=90000)
     expect(printed).to_contain_text("项目周报")
     _shot(page, "viewer-pages")
     page.keyboard.press("Escape")
