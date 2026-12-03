@@ -38,7 +38,7 @@ facts = Metric("4月", @Last(items.v), {unit: "万元", previous: items[2].v})
 - 每行一条 `name = 表达式`，第一行 `root = Stack([...])`；名字可先引用后定义，数据放最后；除 root 外每个名字都要在同一块里定义并被引用，否则不显示。
 - 参数按位置传，末尾可选参数可省略；其余可选项放进最后的 opts 对象（如 `{stacked: true, unit: "万元"}`），不用 `key: value` 命名参数。通用 opts：unit 单位、decimals 小数位（0–4）、tone（neutral、success、warning、danger、info）、better（high 越大越好，low 越小越好）。
 - 表达式：双引号字符串（内部引号写 \"，引用词语用“”）、数字、true/false、null、数组、对象；+ - * / %（字符串相加即拼接）、== != > < >= <=、&& || !、`条件 ? 甲 : 乙`；`items.field` 取一列，`items[0]` 取一项。名字、字段和 `$变量` 只用英文字母、数字和下划线，中文只写在字符串里。
-- 内置函数只有：@Count @First @Last @Sum @Avg @Min @Max @Abs @Floor @Ceil（一个数组或数）；@Sort(array, field, direction?: "asc" | "desc")、@Filter(array, field, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value)、@Round(number, decimals?)、@Each(array, varName, template)。@Each 的模板直接写在调用里，如 `@Each(rows, "r", [r.name, r.amount])`，循环变量只在模板内有效。
+- 内置函数只有：@Count @First @Last @Sum @Avg @Min @Max @Abs @Floor @Ceil（一个数组或数）；@Sort(array, field, direction?: "asc" | "desc")、@Filter(array, field, operator: "==" | "!=" | ">" | "<" | ">=" | "<=" | "contains", value)、@Round(number: number | number[], decimals?)、@Each(array, varName, template)。@Each 的模板直接写在调用里，如 `@Each(rows, "r", [r.name, r.amount])`，循环变量只在模板内有效。
 
 ## 规则
 
