@@ -4,9 +4,8 @@
   "private": true,
   "scripts": {
     "test": "OPENUI_TELEMETRY_DISABLED=1 vitest run",
-    "dev": "node office/build.mjs && next dev",
-    "build": "node office/build.mjs && next build",
-    "office:build": "node office/build.mjs",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
     "genui:prompt": "OPENUI_TELEMETRY_DISABLED=1 node scripts/genui-prompt.ts"
   },

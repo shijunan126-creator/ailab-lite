@@ -37,9 +37,6 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "office/dist",
-    "office/assets.ts",
-    "office/profile.ts", "office/pdf-fonts.ts"
+    "node_modules"
   ]
 }

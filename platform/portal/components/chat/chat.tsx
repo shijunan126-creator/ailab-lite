@@ -24,7 +24,7 @@ import Composer, { Attachment, Outgoing } from "./composer";
 import PendingMessage from "./pending-message";
 import { enqueue, pendingConversationId, remove as removePending, useOutbox, type Pending } from "../../lib/outbox";
 import { addQuote, quotesKey } from "../../lib/doc-refs";
-import { officeKind, type OfficeReveal } from "../preview/office-view";
+import { officeKind, type OfficeReveal } from "../../lib/preview-target";
 import { useShallow } from "zustand/react/shallow";
 import ModeToggle, { useChatMode } from "./mode-toggle";
 import PreviewPane, { previewTabKey, type PanePreview, type PaneSources } from "./preview-pane";

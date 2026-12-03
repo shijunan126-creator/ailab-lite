@@ -16,7 +16,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .conftest import PLATFORM, SERVICE_TOKENS
-from .test_office_native import FIXTURES, _frame
+from .test_office_printed import FIXTURES, _printed
 from .test_portal import _send, _start_conversation, _wait_for_turns
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(os.environ.get("AILAB_DOCUMENT_STABILITY") != "1", reason="opt-in document stability")]
@@ -127,7 +127,7 @@ def test_canonical_capture_history_fork_and_fifty_cycles(logged_in, stack, tmp_p
         _wait_for_turns(page, 1)
         cid = page.url.rsplit("/", 1)[-1]
         page.locator(".turn .attach-chip.open").first.click()
-        _frame(page, "stability.pdf").locator(".textLayer span").first.wait_for(timeout=30000)
+        _printed(page, "stability.pdf").wait_for(timeout=30000)
         started = time.monotonic()
         _send(page, f"原生控制 {fid} pdf")
         _wait_for_turns(page, 2)
@@ -218,7 +218,7 @@ def test_late_browser_pixels_cannot_publish_after_fallback_or_cancellation(logge
     _wait_for_turns(page, 1)
     page.locator(".turn .attach-chip.open").first.click()
     # Word pages come only from the server render; PDF pages are the browser-capturable kind.
-    _frame(page, f"late-{failure}.pdf").locator(".textLayer span").first.wait_for(timeout=30000)
+    _printed(page, f"late-{failure}.pdf").wait_for(timeout=30000)
     held = []
     page.route("**/client-calls/*/result", lambda route: held.append(route))
     _send(page, f"原生控制 {fid} pdf")
@@ -263,7 +263,7 @@ def test_capture_publication_rechecks_storage_version_and_deleted_source(logged_
     cid = _start_conversation(page, "原生收件验收", "test-office-vision")
     _wait_for_turns(page, 1)
     page.locator(".turn .attach-chip.open").first.click()
-    _frame(page, f"publication-{failure}.pdf").locator(".textLayer span").first.wait_for()
+    _printed(page, f"publication-{failure}.pdf").wait_for()
     held = []
     page.route("**/client-calls/*/result", lambda route: held.append(route))
     _send(page, f"原生控制 {fid} pdf")
@@ -325,12 +325,12 @@ def test_two_tabs_compete_for_one_browser_capture(logged_in, stack):
     cid = _start_conversation(page, "原生收件验收", "test-office-vision")
     _wait_for_turns(page, 1)
     page.locator(".turn .attach-chip.open").first.click()
-    _frame(page, "tabs.pdf").locator(".textLayer span").first.wait_for()
+    _printed(page, "tabs.pdf").wait_for()
     competitor = page.context.new_page()
     try:
         competitor.goto(page.url)
         competitor.locator(".turn .attach-chip.open").first.click()
-        _frame(competitor, "tabs.pdf").locator(".textLayer span").first.wait_for()
+        _printed(competitor, "tabs.pdf").wait_for()
         held, publications = [], []
         page.context.route("**/client-calls/*/claim", lambda route: held.append(route))
         page.context.on("request", lambda request: publications.append(request.url) if request.url.endswith("/result") else None)

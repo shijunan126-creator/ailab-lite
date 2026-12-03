@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, downloadUrl, errorMessage, FileItem, FilePreview, filePreviewUrl, filesByIds, type DocRef } from "../../lib/api";
 import { IconCheck, IconChevronRight, IconDownload, IconHistory, IconMessage, IconShare, IconX } from "../icons";
@@ -17,7 +17,6 @@ import PdfSelectionBar from "./pdf-selection-bar";
 import type { PdfReveal, PdfSelection } from "./pdf-document";
 import type { CapturePage } from "../../lib/pdf-capture";
 import DocLoading, { loadingShape } from "./doc-loading";
-import OfficeView, { MAX_NATIVE_BYTES, officeKind, type OfficeDoc, type OfficeReveal } from "./office-view";
 import { DocTools, DocToolsSlot } from "./doc-tools";
 
 // A small file renders in a fraction of a second: the first checks come soon, then back off to the steady interval.
@@ -165,23 +164,10 @@ function Unavailable({ file, reason }: { file: FileItem; reason?: string }) {
   );
 }
 
-/** A Word/Excel/PowerPoint/PDF file opens in the native viewer: drawn in the browser from the file itself. The paged
- * preview (a server render) is only asked for when the native viewer cannot show it: over its limits, not indexed,
- * or the viewer failed. A citation's page is exact for PDF pages and slides; a Word or Excel "page" is a printed
- * page of the server render, so such a citation opens the paged preview where that page exists. */
+/** A Word/Excel/PowerPoint/PDF file is shown as the pages the server printed from it: LibreOffice lays the
+ * file out once, so formulas, charts and merged cells match the document, and the PDF.js text layer keeps
+ * selection, search and zoom. */
 export function FilePreviewBody({ file, page }: { file: FileItem; page?: number }) {
-  const source = useContext(FileSourceContext);
-  const kind = officeKind(file.filename);
-  // Word/Excel/PowerPoint come from the server render (LibreOffice lays the file out as printed PDF
-  // pages), so formulas, charts and merged cells match the document instead of a browser-side OOXML
-  // parser; PDF keeps the native viewer for citations and text selection.
-  const native = kind === "pdf" && file.status === "ready" && !file.deleted_at && file.size <= MAX_NATIVE_BYTES;
-  const doc = useMemo<OfficeDoc | null>(
-    () => (native && kind ? { path: file.filename, filename: file.filename, kind, source: { fileId: file.id, ...(source.shareId ? { shareId: source.shareId } : {}) } } : null),
-    [native, kind, file.id, file.filename, source.shareId],
-  );
-  const reveal = useMemo<OfficeReveal | null>(() => (page && kind === "pdf" ? { seq: 1, targets: [{ at: `page:${page}` }] } : page && kind === "pptx" ? { seq: 1, targets: [{ at: `slide:${page}` }] } : null), [page, kind]);
-  if (doc) return <OfficeView doc={doc} reveal={reveal} fallback={<PagedPreview file={file} page={page} />} />;
   return <PagedPreview file={file} page={page} />;
 }
 
