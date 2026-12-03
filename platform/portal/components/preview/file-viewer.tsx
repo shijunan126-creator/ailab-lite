@@ -168,7 +168,10 @@ function Unavailable({ file, reason }: { file: FileItem; reason?: string }) {
 export function FilePreviewBody({ file, page }: { file: FileItem; page?: number }) {
   const source = useContext(FileSourceContext);
   const kind = officeKind(file.filename);
-  const native = !!kind && file.status === "ready" && !file.deleted_at && file.size <= MAX_NATIVE_BYTES && !(page && (kind === "docx" || kind === "xlsx"));
+  // Word/Excel/PowerPoint come from the server render (LibreOffice lays the file out as printed PDF
+  // pages), so formulas, charts and merged cells match the document instead of a browser-side OOXML
+  // parser; PDF keeps the native viewer for citations and text selection.
+  const native = kind === "pdf" && file.status === "ready" && !file.deleted_at && file.size <= MAX_NATIVE_BYTES;
   const doc = useMemo<OfficeDoc | null>(
     () => (native && kind ? { path: file.filename, filename: file.filename, kind, source: { fileId: file.id, ...(source.shareId ? { shareId: source.shareId } : {}) } } : null),
     [native, kind, file.id, file.filename, source.shareId],

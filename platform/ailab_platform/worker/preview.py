@@ -92,7 +92,7 @@ def process_preview(file_id: str, job_id: str, platform: PlatformClient | None =
                 reused = cached_page_preview(file_id, meta) if not visual_job and manifest.get("kind") == "pages" else None
                 if reused and file.get("purpose") != "template":
                     manifest, assets = reused
-                elif (Path(file["filename"]).suffix.lower() in LOCAL_SHEETS and not visual_job) or manifest.get("kind") in {
+                elif (Path(file["filename"]).suffix.lower() in {".csv", ".tsv"} and not visual_job) or manifest.get("kind") in {
                     "image",
                     "text",
                 }:
