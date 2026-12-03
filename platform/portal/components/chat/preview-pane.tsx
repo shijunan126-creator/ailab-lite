@@ -311,7 +311,10 @@ export default function PreviewPane({
           {(() => {
             const deliveredId = current.kind === "native" ? delivered[current.filename] : undefined;
             const paged = current.libraryFileId || deliveredId ? <LibraryPane fileId={(current.libraryFileId || deliveredId)!} filename={current.filename} /> : current.kind === "native" ? <WorkspacePreview preview={current} /> : current.kind === "pages" ? <Pages preview={current} /> : current.kind === "pdf" ? <PdfPane preview={current} /> : current.kind === "sheets" ? <Sheets src={current.run_id && current.data ? previewUrl(current.run_id, current.data) : null} /> : current.kind === "html" && current.file_id ? <HtmlPane preview={current} /> : null;
-            return office && currentDoc ? <NativePane doc={currentDoc} revision={current.version} office={office} reveal={revealOf(current)} fallback={paged} /> : paged;
+            // Only PDF keeps the native viewer: Word, Excel and PowerPoint come from the server render,
+            // so the pane shows the same printed pages everywhere instead of a second OOXML renderer.
+            const native = !!office && !!currentDoc && currentDoc.kind === "pdf";
+            return native ? <NativePane doc={currentDoc!} revision={current.version} office={office!} reveal={revealOf(current)} fallback={paged} /> : paged;
           })()}
         </div>
       ) : null}
