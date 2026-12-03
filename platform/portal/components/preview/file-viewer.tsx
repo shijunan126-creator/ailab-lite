@@ -13,6 +13,7 @@ import Markdown from "../markdown";
 import Sheets from "./sheets";
 import DocumentPages from "./pages";
 import PdfDocument from "./pdf";
+import PdfSelectionBar from "./pdf-selection-bar";
 import type { PdfSelection } from "./pdf-document";
 import DocLoading, { loadingShape } from "./doc-loading";
 import OfficeView, { MAX_NATIVE_BYTES, officeKind, type OfficeDoc, type OfficeReveal } from "./office-view";
@@ -205,8 +206,6 @@ export function PagedPreview({
   const source = useContext(FileSourceContext);
   const preview = usePreview(file);
   const [selection, setSelection] = useState<PdfSelection | null>(null);
-  const [question, setQuestion] = useState("");
-  const [sending, setSending] = useState(false);
   const version = useRef<string | null>(null);
 
   // The reference is checked against the exact version the user read, so ask the index once and keep it.
@@ -230,47 +229,12 @@ export function PagedPreview({
       return preview.pdf ? (
         <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} onSelect={onAsk || onReference ? setSelection : undefined}>
           {selection && (onAsk || onReference) ? (
-            <div className="pdf-selection-bar" role="toolbar" aria-label="针对所选内容">
-              <span className="pdf-selection-text" title={selection.text}>
-                {selection.text.length > 28 ? `${selection.text.slice(0, 28)}…` : selection.text}
-              </span>
-              {onReference ? (
-                <button
-                  type="button"
-                  className="viewer-chip"
-                  onClick={async () => onReference(await refOf(selection), label(selection))}
-                >
-                  引用
-                </button>
-              ) : null}
-              {onAsk ? (
-                <>
-                  <input
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="就这段提问…"
-                    aria-label="就所选内容提问"
-                  />
-                  <button
-                    type="button"
-                    className="viewer-chip primary"
-                    disabled={sending || !question.trim()}
-                    onClick={async () => {
-                      setSending(true);
-                      try {
-                        await onAsk(question.trim(), await refOf(selection), label(selection));
-                        setQuestion("");
-                        setSelection(null);
-                      } finally {
-                        setSending(false);
-                      }
-                    }}
-                  >
-                    提问
-                  </button>
-                </>
-              ) : null}
-            </div>
+            <PdfSelectionBar
+              selection={selection}
+              onReference={onReference ? async (picked) => onReference(await refOf(picked), label(picked)) : undefined}
+              onAsk={onAsk ? async (question, picked) => { await onAsk(question, await refOf(picked), label(picked)); } : undefined}
+              onDone={() => setSelection(null)}
+            />
           ) : null}
         </PdfDocument>
       ) : (

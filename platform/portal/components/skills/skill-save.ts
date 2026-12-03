@@ -1,15 +1,6 @@
 // Saving a skill creates a new file version that the Worker must scan before it can be used. Kept free of
 // React and fetch so the waiting/locking rules can be tested on their own (tests/skill-save.test.mjs).
 
-export type SkillContent = {
-  name: string;
-  content: string | null; // null for a ZIP: its scripts are edited as a package, not as text
-  file_id: string | null;
-  editable: boolean;
-  kind: "md" | "zip" | "builtin";
-  revision: string | null;
-};
-
 export type ScannedFile = { id: string; status: string; meta?: Record<string, any> | null };
 
 /** GET /v1/skills lists a head that is still being scanned with this error. */

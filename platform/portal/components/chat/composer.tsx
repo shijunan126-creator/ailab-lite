@@ -303,7 +303,7 @@ export default function Composer({
             </span>
           ))}
           {files.map((key) => (
-            <AttachmentChip key={key} uploadKey={key} onRemove={() => removeFile(key)} onRetry={canRetry(key) ? () => retryUpload(key, projectId) : undefined} />
+            <AttachmentChip key={key} uploadKey={key} onRemove={() => removeFile(key)} onRetry={canRetry(key) ? () => retryUpload(key) : undefined} />
           ))}
         </div>
       ) : null}

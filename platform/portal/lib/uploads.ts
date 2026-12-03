@@ -154,7 +154,7 @@ export function settle(key: string): Promise<Upload | undefined> {
 }
 
 /** Redoes only what failed: a failed upload uploads again, a failed check checks again; a ready file stays as it is. */
-export function retryUpload(key: string, projectId?: string | null): boolean {
+export function retryUpload(key: string): boolean {
   const upload = getUpload(key);
   if (!upload || upload.stage !== "failed" || upload.permanent) return false;
   if (upload.fileId) {

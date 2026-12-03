@@ -53,13 +53,6 @@ export type UserUsage = {
   total: { weighted: number; input_tokens: number; output_tokens: number; calls: number };
 };
 
-export const ROLE_LABEL: Record<Role, string> = {
-  user: "成员",
-  dept_admin: "部门管理员",
-  platform_admin: "平台管理员",
-  auditor: "审计员",
-};
-
 export function query(params: Record<string, string | number | boolean | null | undefined>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));

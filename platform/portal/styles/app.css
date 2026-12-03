@@ -710,7 +710,6 @@ button.mrow-main:hover, button.mrow-main:focus-visible { background: none; color
 .pdf-pill button:hover:not(:disabled) { background: rgb(255 255 255 / 16%); color: #fff; }
 .pdf-pill button:disabled { opacity: .4; }
 .pdf-zoom { min-width: 40px; text-align: center; }
-.pdf-with-selection { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* The selection bar floats over the page, clear of the page/zoom pill at the bottom. */
 .pdf-selection-bar { position: absolute; left: 50%; bottom: 60px; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 4px 4px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--foreground); font-size: var(--text-xs); box-shadow: var(--shadow-overlay); }
 .pdf-selection-text { min-width: 0; max-width: 150px; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }

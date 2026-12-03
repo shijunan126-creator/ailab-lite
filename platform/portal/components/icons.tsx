@@ -1,10 +1,10 @@
 // The one place icons come from: lucide, under the names the Portal already uses. Import icons from here only.
 import {
-  ArchiveRestore, ArrowDown, ArrowLeft, Braces, CodeXml, ArrowUp, Bell, BookOpen, Check, ChevronDown, ChevronRight, Clock, Copy, CornerDownRight, Download, File, FilePen,
+  ArchiveRestore, ArrowDown, ArrowLeft, CodeXml, ArrowUp, Bell, BookOpen, Check, ChevronDown, ChevronRight, Clock, Copy, CornerDownRight, Download, File, FilePen,
   ExternalLink, FileText, FilePlus, Folder, FolderInput, FolderOpen, FolderPlus, GalleryVerticalEnd, GitBranch, Globe, History, Image, LayoutGrid, LayoutTemplate, Library, Lightbulb, Link, ListPlus, LogOut,
   MessageCircleQuestion, MessageSquare, MoreHorizontal, PanelLeft, PanelRight, Pencil, Pin, PinOff, Plus, Presentation, Printer, RotateCcw,
-  Pause, Play, Eye, Quote, ScanText,
-  Search, Send, ImageUp, Settings, Share2, Shield, Sheet, Sparkles, Square, SquarePen, Star, BarChart3, Terminal, Trash2, Upload, Users, X,
+  Pause, Play, Eye, ScanText,
+  Search, Send, ImageUp, Settings, Share2, Shield, Sheet, Sparkles, Square, SquarePen, Star, Terminal, Trash2, Upload, Users, X,
   Bookmark, Compass, SlidersHorizontal, Target, User,
   type LucideIcon,
 } from "lucide-react";
@@ -32,7 +32,6 @@ export const IconSettings = icon(Settings);
 export const IconMore = icon(MoreHorizontal);
 export const IconSlides = icon(Presentation);
 export const IconSheet = icon(Sheet);
-export const IconChart = icon(BarChart3);
 export const IconSparkles = icon(Sparkles);
 export const IconLibrary = icon(Library);
 export const IconStar = icon(Star);
@@ -80,12 +79,10 @@ export const IconArrowDown = icon(ArrowDown, 2.2);
 export const IconFileText = icon(FileText);
 export const IconFilePlus = icon(FilePlus);
 export const IconFolderOpen = icon(FolderOpen);
-export const IconBraces = icon(Braces);
 export const IconImageUp = icon(ImageUp);
 export const IconPause = icon(Pause);
 export const IconPlay = icon(Play);
 export const IconEye = icon(Eye);
-export const IconQuote = icon(Quote);
 // memory kinds (components/memory/memory-view.tsx)
 export const IconUser = icon(User);
 export const IconSliders = icon(SlidersHorizontal);

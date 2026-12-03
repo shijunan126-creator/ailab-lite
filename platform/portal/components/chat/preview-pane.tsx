@@ -9,6 +9,7 @@ import { PagedPreview, locatorOf } from "../preview/file-viewer";
 import Sheets from "../preview/sheets";
 import DocumentPages from "../preview/pages";
 import PdfDocument from "../preview/pdf";
+import PdfSelectionBar from "../preview/pdf-selection-bar";
 import type { PdfSelection } from "../preview/pdf-document";
 import { HtmlDocView } from "../preview/html-doc";
 import DocLoading, { loadingShape } from "../preview/doc-loading";
@@ -164,8 +165,6 @@ function PdfPane({
   onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
 }) {
   const [selection, setSelection] = useState<PdfSelection | null>(null);
-  const [question, setQuestion] = useState("");
-  const [sending, setSending] = useState(false);
   if (!preview.run_id || !preview.pdf) return <div className="hint">没有可显示的文档</div>;
   const runId = preview.run_id;
   const refOf = (picked: PdfSelection): DocRef => {
@@ -180,38 +179,12 @@ function PdfPane({
   return (
     <PdfDocument url={previewUrl(runId, preview.pdf)} title={preview.filename} onSelect={onAsk || onReference ? setSelection : undefined}>
       {selection && (onAsk || onReference) ? (
-        <div className="pdf-selection-bar" role="toolbar" aria-label="针对所选内容">
-          <span className="pdf-selection-text" title={selection.text}>
-            {selection.text.length > 28 ? `${selection.text.slice(0, 28)}…` : selection.text}
-          </span>
-          {onReference ? (
-            <button type="button" className="viewer-chip" onClick={() => onReference(refOf(selection), `${preview.filename} · ${selection.at}`)}>
-              引用
-            </button>
-          ) : null}
-          {onAsk ? (
-            <>
-              <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="就这段提问…" aria-label="就所选内容提问" />
-              <button
-                type="button"
-                className="viewer-chip primary"
-                disabled={sending || !question.trim()}
-                onClick={async () => {
-                  setSending(true);
-                  try {
-                    await onAsk(question.trim(), refOf(selection), `${preview.filename} · ${selection.at}`);
-                    setQuestion("");
-                    setSelection(null);
-                  } finally {
-                    setSending(false);
-                  }
-                }}
-              >
-                提问
-              </button>
-            </>
-          ) : null}
-        </div>
+        <PdfSelectionBar
+          selection={selection}
+          onReference={onReference ? (picked) => onReference(refOf(picked), `${preview.filename} · ${picked.at}`) : undefined}
+          onAsk={onAsk ? async (question, picked) => { await onAsk(question, refOf(picked), `${preview.filename} · ${picked.at}`); } : undefined}
+          onDone={() => setSelection(null)}
+        />
       ) : null}
     </PdfDocument>
   );

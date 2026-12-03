@@ -112,7 +112,6 @@ function Library() {
   }, [menuFor]);
 
   const chosen = useMemo(() => files.filter((f) => selected.has(f.id)), [files, selected]);
-  const projectName = (id?: string | null) => (id ? projects?.find((p) => p.id === id)?.name : undefined);
 
   function go(next: Tab) {
     setSearch("");

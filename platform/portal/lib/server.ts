@@ -3,7 +3,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const COOKIE = "ailab_token";
-export const COOKIE_MAX_AGE = 8 * 60 * 60;
 
 // Where the Platform API is, from the Portal server's point of view. Not NEXT_PUBLIC_*: not shipped to browsers.
 export const UPSTREAM = (process.env.AILAB_API_BASE || "http://127.0.0.1:8080").replace(/\/$/, "");

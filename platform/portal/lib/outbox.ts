@@ -61,7 +61,7 @@ export function enqueue(message: Omit<Pending, "id" | "stage" | "attempt" | "cre
 export function retry(id: string): boolean {
   const p = get(id);
   if (!p || p.stage !== "failed") return false;
-  for (const key of p.attachments) if (getUpload(key)?.stage === "failed" && canRetry(key)) retryUpload(key, p.projectId);
+  for (const key of p.attachments) if (getUpload(key)?.stage === "failed" && canRetry(key)) retryUpload(key);
   const attempt = p.attempt + 1;
   patch(id, { stage: "preparing", error: undefined, attempt });
   void process(id, attempt);

@@ -37,7 +37,7 @@ test("composer response loss retries the same operation in its original project"
   requests[0].xhr.onerror!();
   await settle(key);
   expect(getUpload(key)?.stage).toBe("failed");
-  expect(retryUpload(key, "different")).toBe(true);
+  expect(retryUpload(key)).toBe(true);
   expect(requests[1].url).toBe(requests[0].url);
   expect(new URL(requests[0].url, "http://test").searchParams.get("client_upload_id")).toBe(key);
   requests[1].xhr.status = 201;

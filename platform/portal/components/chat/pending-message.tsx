@@ -17,7 +17,7 @@ export default function PendingMessage({ message }: { message: Pending }) {
         {message.attachments.length ? (
           <div className="attach-row">
             {message.attachments.map((key) => (
-              <AttachmentChip key={key} uploadKey={key} onRetry={failed && canRetry(key) ? () => retryUpload(key, message.projectId) : undefined} />
+              <AttachmentChip key={key} uploadKey={key} onRetry={failed && canRetry(key) ? () => retryUpload(key) : undefined} />
             ))}
           </div>
         ) : null}
