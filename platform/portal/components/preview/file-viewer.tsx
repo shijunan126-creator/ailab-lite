@@ -12,6 +12,7 @@ import { formatBytes, timeAgo } from "../../lib/format";
 import Markdown from "../markdown";
 import Sheets from "./sheets";
 import DocumentPages from "./pages";
+import PdfDocument from "./pdf";
 import DocLoading, { loadingShape } from "./doc-loading";
 import OfficeView, { MAX_NATIVE_BYTES, officeKind, type OfficeDoc, type OfficeReveal } from "./office-view";
 import { DocTools, DocToolsSlot } from "./doc-tools";
@@ -192,7 +193,13 @@ export function PagedPreview({ file, page }: { file: FileItem; page?: number }) 
   if (preview.status !== "ready") return <Unavailable file={file} reason={preview.status === "failed" ? preview.reason : undefined} />;
   switch (preview.kind) {
     case "pages":
-      return <PageScroll file={file} preview={preview} page={page} />;
+      // The server also keeps the printed PDF: PDF.js gives text selection, search and zoom over the
+      // same LibreOffice layout, and the page images remain the fallback when it cannot be fetched.
+      return preview.pdf ? (
+        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} />
+      ) : (
+        <PageScroll file={file} preview={preview} page={page} />
+      );
     case "sheets":
       return (
         <div className="viewer-sheet">

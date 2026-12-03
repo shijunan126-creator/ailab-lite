@@ -557,7 +557,7 @@ def preview_asset(
     file = _ready_file(db, file_id, user)
     meta = file.meta or {}
     manifest = meta.get("preview") or {}
-    allowed = [*manifest.get("pages", []), manifest.get("data"), manifest.get("image"), manifest.get("text")]
+    allowed = [*manifest.get("pages", []), manifest.get("data"), manifest.get("image"), manifest.get("text"), manifest.get("pdf")]
     if manifest.get("status") not in {"ready", "pending"} or name not in allowed or name in {".", ".."} or "/" in name or "\\" in name:
         raise HTTPException(status_code=404, detail="preview asset not found")
     asset = (meta.get("preview_assets") or {}).get(name) or {}

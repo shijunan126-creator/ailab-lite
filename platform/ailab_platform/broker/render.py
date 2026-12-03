@@ -395,7 +395,7 @@ class LibraryRenderer:
             result = self._exec(
                 lease_id,
                 f"{office_env}timeout -k 2 {remaining}s python /workspace/.ailab/render_preview.py "
-                f"{shlex.quote(source)} /workspace/.ailab/preview{thumbnail_option}",
+                f"{shlex.quote(source)} /workspace/.ailab/preview{thumbnail_option} --save-pdf",
                 remaining,
             )
             phases["exec_seconds"] = time.monotonic() - exec_started
@@ -442,16 +442,18 @@ class LibraryRenderer:
                 raise LeaseError("invalid_render_output")
             if pdf_name:
                 names = [*names, pdf_name]
+                # The viewer keeps PDF.js (text layer, zoom, search) by opening this instead of the
+                # page images; the images stay as the fallback when a client cannot fetch the PDF.
+                preview["pdf"] = pdf_name
             assets = {}
             export_started = time.monotonic()
             for name, local, digest in self._bundle(handle, "/workspace/.ailab/preview", names, deadline, pdf_name=pdf_name, phases=phases):
                 is_pdf = name == pdf_name
                 key = cache_key if is_pdf else f"derived/{file_id}/preview/{job_id}/{name}"
                 self.storage.put_file(key, local, "application/pdf" if is_pdf else mime)
-                if not is_pdf:
-                    assets[name] = {"key": key, "content_type": mime, "sha256": digest}
-                    if kind == "pages" and name != "template-thumbnail.jpg":
-                        self.manager.platform.publish_preview_page(file_id, job_id, name, preview["page_count"], assets[name])
+                assets[name] = {"key": key, "content_type": "application/pdf" if is_pdf else mime, "sha256": digest}
+                if not is_pdf and kind == "pages" and name != "template-thumbnail.jpg":
+                    self.manager.platform.publish_preview_page(file_id, job_id, name, preview["page_count"], assets[name])
             phases["export_seconds"] = time.monotonic() - export_started
             generation = self.manager.get(handle)["render_generation"]
             returned = True

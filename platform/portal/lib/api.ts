@@ -449,6 +449,7 @@ export type FilePreview = {
   pages?: string[];
   page_count?: number | null; // the whole document; pages may stop earlier
   data?: string; // sheets.json, same format as a run's sheet previews
+  pdf?: string; // the printed document behind `pages`: PDF.js keeps its text layer, the images are the fallback
   image?: string;
   text?: string;
   format?: "markdown" | "code" | "plain";
