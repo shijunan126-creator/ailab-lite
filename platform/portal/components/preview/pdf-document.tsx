@@ -5,6 +5,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
 import DocLoading from "./doc-loading";
 import { capturePdfPage, type CapturePage } from "../../lib/pdf-capture";
+import { clearQuoteHighlight, markQuote } from "../../lib/pdf-highlight";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -134,19 +135,39 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const revealed = useRef(0);
   useEffect(() => {
     if (!reveal || reveal.seq <= revealed.current || !pages) return;
-    const target = reveal.targets
-      .map((t) => Number(t.at.replace(/^(?:page|slide):/, "")))
-      .find((n) => Number.isInteger(n) && n >= 1 && n <= pages);
+    const named = reveal.targets.find((target) => {
+      const page = Number(target.at.replace(/^(?:page|slide):/, ""));
+      return Number.isInteger(page) && page >= 1 && page <= pages;
+    });
+    const target = named ? Number(named.at.replace(/^(?:page|slide):/, "")) : 0;
     if (!target) return;
     revealed.current = reveal.seq;
+    clearQuoteHighlight();
     const frame = requestAnimationFrame(() => {
       const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
       pinned.current = Date.now() + 800;
       if (element) element.scrollIntoView({ block: "start" });
       setCurrent(target);
     });
-    return () => cancelAnimationFrame(frame);
+    // The text of a page is drawn a frame or two after its wrapper, so the quote is looked for a few times
+    // and then left alone: a page that never renders simply ends up without the mark.
+    const quote = named?.quote;
+    let tries = 0;
+    const timer = quote
+      ? setInterval(() => {
+          const page = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
+          if (page && markQuote(page, quote)) clearInterval(timer);
+          else if (++tries >= 8) clearInterval(timer);
+        }, 150)
+      : undefined;
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer) clearInterval(timer);
+    };
   }, [reveal, pages]);
+
+  // The mark belongs to the page that was open, not to the next document this pane shows.
+  useEffect(() => clearQuoteHighlight, []);
 
   // Where the reader is, for the model: the page on screen and the text they last selected.
   const picked = useRef<PdfSelection | null>(null);
