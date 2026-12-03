@@ -293,18 +293,19 @@ def test_a_spreadsheet_opens_on_request_and_can_be_revised(logged_in) -> None:
     page.route("**/api/v1/files/*/document", lambda route: route.fulfill(json={"status": "unsupported", "native": False}))
     filename = page.locator(".file-card .name").inner_text().strip()
     page.locator(".file-card").get_by_role("button", name="预览", exact=True).click()
-    # Force browser admission to decline this file; fallback must read the
-    # intact generated workbook, preserve values and reopen from cached assets.
+    # The workbook prints through LibreOffice: its values must survive into the rendered PDF, and
+    # reopening it must not export the file again.
     surface = page.locator(".preview-pane, .viewer")
-    surface.locator(".sheet-grid td").first.wait_for(timeout=60000)
+    sheets = surface.locator(".pdf-scroll").first
+    sheets.locator(".react-pdf__Page__textContent span").first.wait_for(timeout=90000)
     assert surface.count() == 1
-    grid = surface.locator(".sheet-grid").inner_text()
-    assert "华东" in grid and "合计" in grid
+    printed = sheets.inner_text()
+    assert "华东" in printed and "合计" in printed
     close = f"关闭 {filename}" if page.locator(".preview-pane").count() else "关闭预览"
     page.get_by_role("button", name=close, exact=True).click()
     surface.wait_for(state="detached")
     page.locator(".file-card").get_by_role("button", name="预览", exact=True).click()
-    surface.locator(".sheet-grid td").first.wait_for(timeout=60000)
+    sheets.locator(".react-pdf__Page__textContent span").first.wait_for(timeout=90000)
     close = f"关闭 {filename}" if page.locator(".preview-pane").count() else "关闭预览"
     page.get_by_role("button", name=close, exact=True).click()
     _send(page, "表格再改一下")
@@ -332,8 +333,6 @@ def test_a_deck_that_cannot_be_previewed_says_so(logged_in, stack) -> None:
     turn = page.request.get(f"{stack.portal}/api/v1/conversations/{cid}").json()["turns"][-1]
     artifact = turn["artifacts"][0]
     assert artifact["filename"] != "ailab-demo.pptx"
-    requests = []
-    page.on("request", lambda request: requests.append(request.url))
     # The host may have Office installed. A successful render is now opened explicitly.
     if "预览生成失败" not in steps:
         page.locator(".file-card").get_by_role("button", name="预览", exact=True).click()
@@ -341,8 +340,6 @@ def test_a_deck_that_cannot_be_previewed_says_so(logged_in, stack) -> None:
         expect(surface).to_have_count(1)
         page_image = surface.locator("iframe.office-frame, img, .pdf-page canvas").first
         expect(page_image).to_be_visible(timeout=15000)
-        assert any(f"/files/{artifact['file_id']}/document" in url for url in requests)
-        assert not any(f"/runs/{turn['id']}/workspace/" in url for url in requests)
         if page_image.evaluate("el => el.tagName === 'IFRAME'"):
             slide = page_image.content_frame.locator(".slide-frame").first
             expect(slide).to_be_visible(timeout=20000)

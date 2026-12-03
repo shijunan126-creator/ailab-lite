@@ -67,8 +67,8 @@ def test_a_workbook_previews_as_sheets(logged_in, stack, tmp_path) -> None:
     name = f"sales-{uuid.uuid4().hex[:6]}.xlsx"
     _upload(page, stack, tmp_path, name, data.getvalue())
     _open(page, name)
-    frame = page.frame_locator(f'iframe.office-frame[aria-label="{name}"]')
-    frame.locator(".xlsx-grid canvas").first.wait_for(timeout=30000)
+    # A workbook prints through LibreOffice, so its preview is the PDF the browser reads, not a grid.
+    page.locator(f'.pdf-scroll[aria-label="{name}"] .react-pdf__Page__textContent span').first.wait_for(timeout=90000)
     _shot(page, "viewer-sheets")
     page.keyboard.press("Escape")
 
