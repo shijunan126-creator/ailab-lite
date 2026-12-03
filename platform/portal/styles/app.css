@@ -650,15 +650,6 @@ button.mrow-main:hover, button.mrow-main:focus-visible { background: none; color
 /* admin 技能广场: two short fields side by side */
 .admin-form .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 
-/* Side-pane native document viewer (components/preview/office-view.tsx) and the quotes taken from it */
-.preview-body.office-pane { background: var(--background); }
-.office-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.office-stage > .doc-loading { position: absolute; inset: 0; z-index: 1; background: var(--background); }
-.office-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: transparent; }
-/* The full-screen library viewer shows the native viewer as a card between its file arrows, like its sheets. */
-.viewer-stage > .office-stage { flex: none; width: calc(100% - 160px); margin-bottom: 24px; border-radius: 10px; overflow: hidden; background: var(--background); color: var(--foreground); }
-@media (max-width: 720px) { .viewer-stage > .office-stage { width: calc(100% - 24px); margin-bottom: 12px; } }
-
 /* A preview that is still on its way (components/preview/doc-loading.tsx): the document's outline, drawn in the
    surrounding text colour so it sits on the light pane, the dark theme and the full-screen viewer alike. */
 .doc-loading { --doc-ink: color-mix(in srgb, currentColor 9%, transparent); flex: 1; min-height: 0; width: 100%; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; animation: fade var(--t) var(--ease) var(--doc-loading-delay, 180ms) both; }

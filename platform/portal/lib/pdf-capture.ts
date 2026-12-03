@@ -39,12 +39,14 @@ export function capturePdfPage(root: HTMLElement | null, at: string | null, maxW
       shot = smaller;
     }
   }
-  let data: string;
+  let url: string;
   try {
-    data = shot.toDataURL("image/png");
+    url = shot.toDataURL("image/png");
   } catch {
     return null; // a canvas the browser refuses to read has no picture to give
   }
-  if (!data.startsWith("data:image/")) return null;
+  // The API decodes the bytes strictly: what it takes is the base64 of the PNG, not a data: URL around it.
+  const data = url.startsWith("data:image/png") ? url.slice(url.indexOf(",") + 1) : "";
+  if (!data) return null;
   return { data, width: shot.width, height: shot.height, at: `page:${page}` };
 }

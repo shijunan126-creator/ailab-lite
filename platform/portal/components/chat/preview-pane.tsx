@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, downloadUrl, errorMessage, FileItem, Preview, previewUrl, readerRenderUrl, type DocRef } from "../../lib/api";
-import OfficeView, { officeKind, type OfficeDoc, type OfficeReveal } from "../preview/office-view";
+import type { OfficeReveal } from "../../lib/preview-target";
 import { IconDownload, IconExternal, IconPanelRight, IconX } from "../icons";
 import { DocToolsSlot } from "../preview/doc-tools";
 import { PagedPreview, locatorOf } from "../preview/file-viewer";
@@ -28,46 +28,13 @@ function Pages({ preview }: { preview: Preview }) {
 export type PanePreview = Preview & { libraryFileId?: string };
 export const previewTabKey = (preview: PanePreview) => preview.libraryFileId ? `file:${preview.libraryFileId}` : preview.filename;
 
-/** What the native viewer needs from the pane: the documents open in it and where quotes and questions go. */
+/** What the pane needs from the conversation: where quotes and questions go, and what the model pointed at. */
 export type PaneOffice = {
-  docs: OfficeDoc[];
   conversationId?: string | null;
   reveals: Record<string, OfficeReveal>;
-  onOpen: (path: string) => void;
   onReference: (ref: DocRef, label: string) => void;
   onAsk: (question: string, ref: DocRef, label: string) => Promise<void>;
 };
-
-/** The viewer key of a pane document: where it lives, then its name (shown in the viewer, used in its anchors). */
-const officePath = (where: "库" | "工作区", filename: string) => `${where}/${filename}`;
-
-/** A pane tab as a native-viewer document, when its format has one. */
-function officeDocOf(preview: PanePreview, delivered: Record<string, string>): OfficeDoc | null {
-  const kind = officeKind(preview.filename);
-  if (!kind) return null;
-  if (preview.libraryFileId) return { path: officePath("库", preview.filename), filename: preview.filename, kind, source: { fileId: preview.libraryFileId } };
-  const fileId = delivered[preview.filename];
-  if (fileId) return { path: officePath("库", preview.filename), filename: preview.filename, kind, source: { fileId } };
-  if (!preview.run_id || !preview.path) return null;
-  const path = preview.path.replace(/^\/workspace\//, "");
-  return { path: officePath("工作区", path), filename: preview.filename, kind, source: { runId: preview.run_id, path } };
-}
-
-function NativePane({ doc, revision, office, reveal, fallback }: { doc: OfficeDoc; revision: number; office: PaneOffice; reveal?: OfficeReveal; fallback: React.ReactNode }) {
-  return (
-    <OfficeView
-      doc={doc}
-      revision={revision}
-      docs={office.docs}
-      conversationId={office.conversationId}
-      reveal={reveal}
-      onOpen={office.onOpen}
-      onReference={office.onReference}
-      onAsk={office.onAsk}
-      fallback={fallback}
-    />
-  );
-}
 
 /** Reuse library rendering without its fullscreen shell; cancel superseded file loads. */
 function LibraryPane({ fileId, filename, conversationId, reveal, onReference, onAsk }: { fileId: string; filename: string; conversationId?: string | null; reveal?: OfficeReveal | null; onReference?: (ref: DocRef, label: string) => void; onAsk?: (question: string, ref: DocRef, label: string) => Promise<void> }) {
@@ -160,7 +127,8 @@ function WorkspacePreview({
   if (!rendered) return <DocLoading shape={loadingShape(preview.filename)} />;
   // The workspace render now prints a PDF and the text of each page, exactly like a library one: open
   // that with PDF.js instead of the page images, which stay as the fallback when it cannot be fetched.
-  if ((rendered.kind === "pages" || rendered.kind === "pdf") && rendered.pdf) {
+  // A PDF is its own printed document, so it opens even when the renderer only produced page images of it.
+  if ((rendered.kind === "pages" || rendered.kind === "pdf") && (rendered.pdf || /\.pdf$/i.test(preview.filename))) {
     const version = preview.source_version || String(preview.version ?? "");
     return <PdfPane preview={rendered} conversationId={conversationId} path={preview.path} version={version} reveal={reveal} onReference={onReference} onAsk={onAsk} />;
   }
@@ -213,7 +181,13 @@ function PdfPane({
   // A workspace view is authorized only while the run is running, at the file's own version: the render's
   // sequence would be rejected, so nothing is reported until the workspace version is known.
   useViewReport({ conversationId, source: runId && path ? { runId, path } : null, version: preview.source_version, point, capture });
-  if (!runId || !preview.pdf) return <div className="hint">没有可显示的文档</div>;
+  // A PDF prints itself; every other kind opens the PDF the renderer printed from it.
+  const printed = preview.pdf
+    ? previewUrl(runId ?? "", preview.pdf)
+    : /\.pdf$/i.test(preview.filename) && runId && path
+      ? downloadUrl(`/v1/runs/${runId}/workspace/content?path=${encodeURIComponent(path.replace(/^\/workspace\//, ""))}`)
+      : "";
+  if (!runId || !printed) return <div className="hint">没有可显示的文档</div>;
   const refOf = (picked: PdfSelection): DocRef => {
     const at = locatorOf(preview.filename, picked.at);
     // The manifest's version here is the render sequence; the citation is checked against the
@@ -225,7 +199,7 @@ function PdfPane({
   };
   return (
     <PdfDocument
-      url={previewUrl(runId, preview.pdf)}
+      url={printed}
       title={preview.filename}
       reveal={reveal}
       onCapture={keepCapture}
@@ -356,19 +330,7 @@ export default function PreviewPane({
     if (rect.left < box.left || rect.right > box.right) tabs.scrollLeft += rect.left - box.left;
   }, [readerUrl, readerOn, selected, sourcesOn]);
   const current = useMemo(() => previews.find((p) => previewTabKey(p) === selected) || previews[previews.length - 1], [previews, selected]);
-  const officeDocs = useMemo(() => previews.map((p) => ({ key: previewTabKey(p), doc: officeDocOf(p, delivered) })), [previews, delivered]);
-  const office: PaneOffice | null = onReference && onAsk ? {
-    docs: officeDocs.flatMap((d) => (d.doc ? [d.doc] : [])),
-    conversationId,
-    reveals,
-    onOpen: (path) => {
-      const hit = officeDocs.find((d) => d.doc?.path === path);
-      if (hit) onSelect(hit.key);
-    },
-    onReference,
-    onAsk,
-  } : null;
-  const currentDoc = current ? officeDocs.find((d) => d.key === previewTabKey(current))?.doc ?? null : null;
+  const office: PaneOffice | null = onReference && onAsk ? { conversationId, reveals, onReference, onAsk } : null;
   const revealOf = (preview: PanePreview) => reveals[previewTabKey(preview)];
   const reader = readers.find((r) => r.url === readerUrl);
   const showReader = !!reader && readerOn;
@@ -413,14 +375,10 @@ export default function PreviewPane({
           <SourcesList sources={sources!.sources} answer={sources!.answer} onRead={onRead} />
         </div>
       ) : current ? (
-        <div className={`preview-body${current.libraryFileId ? " library-pane" : ""}${office && currentDoc ? " office-pane" : ""}`} key={currentDoc ? `${previewTabKey(current)}:${JSON.stringify(currentDoc.source)}` : previewTabKey(current) + (current.file_id || "")}>
+        <div className={`preview-body${current.libraryFileId ? " library-pane" : ""}`} key={previewTabKey(current) + (current.file_id || "")}>
           {(() => {
             const deliveredId = current.kind === "native" ? delivered[current.filename] : undefined;
-            const paged = current.libraryFileId || deliveredId ? <LibraryPane fileId={(current.libraryFileId || deliveredId)!} filename={current.filename} conversationId={conversationId} reveal={revealOf(current)} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "native" ? <WorkspacePreview preview={current} conversationId={conversationId} reveal={reveals[current.filename]} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "pages" ? <Pages preview={current} /> : current.kind === "pdf" ? <PdfPane preview={current} /> : current.kind === "sheets" ? <Sheets src={current.run_id && current.data ? previewUrl(current.run_id, current.data) : null} /> : current.kind === "html" && current.file_id ? <HtmlPane preview={current} /> : null;
-            // Only PDF keeps the native viewer: Word, Excel and PowerPoint come from the server render,
-            // so the pane shows the same printed pages everywhere instead of a second OOXML renderer.
-            const native = !!office && !!currentDoc && currentDoc.kind === "pdf";
-            return native ? <NativePane doc={currentDoc!} revision={current.version} office={office!} reveal={revealOf(current)} fallback={paged} /> : paged;
+            return current.libraryFileId || deliveredId ? <LibraryPane fileId={(current.libraryFileId || deliveredId)!} filename={current.filename} conversationId={conversationId} reveal={revealOf(current)} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "native" ? <WorkspacePreview preview={current} conversationId={conversationId} reveal={reveals[current.filename]} onReference={office?.onReference} onAsk={office?.onAsk} /> : current.kind === "pages" ? <Pages preview={current} /> : current.kind === "pdf" ? <PdfPane preview={current} /> : current.kind === "sheets" ? <Sheets src={current.run_id && current.data ? previewUrl(current.run_id, current.data) : null} /> : current.kind === "html" && current.file_id ? <HtmlPane preview={current} /> : null;
           })()}
         </div>
       ) : null}

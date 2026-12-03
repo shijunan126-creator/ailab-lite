@@ -19,7 +19,7 @@ import Answer from "./answer";
 import { answerForCopy } from "../genui/markdown-bridge";
 import { useSmoothText } from "../motion/smooth-text";
 import { useFileViewer } from "../preview/file-viewer";
-import { officeKind } from "../preview/office-view";
+import { officeKind } from "../../lib/preview-target";
 
 export { reduceEvent } from "../../lib/work-process";
 export type { Item } from "../../lib/work-process";

@@ -5,7 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { capturePdfPage } from "../lib/pdf-capture";
 
-const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const PNG = "iVBORw0KGgo="; // the bytes only: the API decodes them, it does not read a data: URL
+const DATA_URL = `data:image/png;base64,${PNG}`;
 
 function printed(number: number, top: number, width = 900, height = 1200) {
   const wrapper = document.createElement("div");
@@ -15,7 +16,7 @@ function printed(number: number, top: number, width = 900, height = 1200) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  canvas.toDataURL = () => PNG;
+  canvas.toDataURL = () => DATA_URL;
   wrapper.append(canvas);
   return wrapper;
 }
@@ -57,7 +58,7 @@ test("a picture wider than asked for is scaled down, and still names its page", 
     drawImage: (_source: unknown, _x: number, _y: number, width: number) => drawn.push(width),
   } as unknown as CanvasRenderingContext2D);
   // jsdom does not encode: the scaled picture is the prototype's answer, like the browser would give.
-  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(PNG);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(DATA_URL);
   const root = scroll(printed(1, 0, 2400, 3200));
   const shot = capturePdfPage(root, "page:1", 1200);
   expect(drawn).toEqual([1200]);
