@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { api } from "./api";
+import type { CapturePage } from "./pdf-capture";
+import { registerView } from "./office-views";
 
 /** What the API keeps for the model: which document, at which version, and where the reader is. */
 export type ViewSource = { fileId: string } | { runId: string; path: string };
@@ -18,16 +20,23 @@ let sequence = 0;
 
 /** Tell the API what the reader is looking at: get_view, the citation checks and the context the model
  * receives all read it. The binding lives as long as the document and the conversation do; a page turn or a
- * selection reports again without opening a new one. */
-export function useViewReport({ conversationId, source, version, point }: {
+ * selection reports again without opening a new one. A `capture` is registered under the same id, so the
+ * model's capture_view reaches the pane that is actually on screen: one id, one document, one picture. */
+export function useViewReport({ conversationId, source, version, point, capture }: {
   conversationId?: string | null;
   source?: ViewSource | null;
   /** The document revision the reader is looking at; nothing is reported until it is known. */
   version?: string | null;
   point?: ViewPoint | null;
+  /** Photographs a page of the same document, for capture_view. */
+  capture?: CapturePage | null;
 }) {
   const latest = useRef({ conversationId, source, version, point });
   latest.current = { conversationId, source, version, point };
+  // The capture arrives from the renderer a render later than the binding does, and a caller re-rendering
+  // must not reopen the view to pick it up.
+  const shutter = useRef(capture);
+  shutter.current = capture;
   // The binding follows the document, not the object that names it: a caller re-rendering with a fresh
   // literal must not close and reopen the view.
   const key = source ? ("fileId" in source ? `file:${source.fileId}` : `run:${source.runId}:${source.path}`) : "";
@@ -76,6 +85,13 @@ export function useViewReport({ conversationId, source, version, point }: {
       timer = setTimeout(flush, DEBOUNCE_MS);
     };
     flushRef.current = schedule;
+    // The picture names the version the report does, so a capture can never be read as this document
+    // after it changed underneath the pane.
+    const release = registerView(id, async (at, maxWidth) => {
+      const shot = shutter.current?.(at, maxWidth);
+      if (!shot) throw new Error("查看器尚未显示这一页");
+      return { ...shot, version: latest.current.version || "" };
+    });
     schedule();
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return clearTimeout(timer);
@@ -87,6 +103,7 @@ export function useViewReport({ conversationId, source, version, point }: {
       closed = true;
       clearTimeout(timer);
       inflight?.abort();
+      release();
       document.removeEventListener("visibilitychange", onVisibility);
       // Releasing the id closes it for good: a report still on its way can no longer land.
       void api(`/v1/conversations/${conversationId}/view?view_id=${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true })

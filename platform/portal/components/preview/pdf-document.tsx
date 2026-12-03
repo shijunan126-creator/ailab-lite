@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
 import DocLoading from "./doc-loading";
+import { capturePdfPage, type CapturePage } from "../../lib/pdf-capture";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -45,7 +46,7 @@ export function selectionOf(element: HTMLElement, selection: Selection | null): 
 
 /** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
  * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
-export default function PdfDocument({ url, title, initialPage, reveal, onSelect, onView, children }: {
+export default function PdfDocument({ url, title, initialPage, reveal, onSelect, onView, onCapture, children }: {
   url: string;
   title: string;
   /** The printed page a citation named: the document opens there instead of at its start. */
@@ -54,6 +55,8 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   reveal?: PdfReveal | null;
   /** Reports where the reader is: the page on screen, and the run of text they last selected. */
   onView?: (at: string, selection: PdfSelection | null) => void;
+  /** Hands the caller a way to photograph a page: capture_view reaches it through the view id. */
+  onCapture?: (capture: CapturePage) => void;
   onSelect?: (selection: PdfSelection | null) => void;
   /** Floats over the pages with the caller's own controls (the selection actions). */
   children?: React.ReactNode;
@@ -77,6 +80,11 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // The model asks the pane, not the file: the shutter reads whichever page is on screen now.
+  useEffect(() => {
+    if (onCapture) onCapture((at, maxWidth) => capturePdfPage(box.current, at, maxWidth));
+  }, [onCapture]);
 
   // The text layer is ordinary DOM, so a selection is read the same way as in any page. `selectionchange`
   // is the only event that covers every way of selecting - drag, double click, Shift+arrows, touch - where

@@ -16,6 +16,7 @@ vi.mock("../lib/api", () => ({
 }));
 
 import { useViewReport } from "../lib/use-view-report";
+import { captureView, hasView } from "../lib/office-views";
 
 function Pane({ at, text }: { at: string; text?: string }) {
   useViewReport({
@@ -46,6 +47,21 @@ test("the page and the selection are reported, and the view is released when the
   view.unmount();
   await wait(50);
   expect(calls.some((call) => call.method === "DELETE" && call.url.includes("view_id="))).toBe(true);
+});
+
+test("the reported view is the one the model's capture photographs", async () => {
+  const shutter = vi.fn(() => ({ data: "data:image/png;base64,AA", width: 800, height: 1100, at: "page:2" }));
+  function Captured() {
+    useViewReport({ conversationId: "c2", source: { fileId: "f2" }, version: "v2", point: { at: "page:2", selection: null }, capture: shutter });
+    return null;
+  }
+  render(<Captured />);
+  await wait(900);
+  const put = calls.find((call) => call.method === "PUT");
+  const viewId = JSON.parse(put!.body!).view_id as string;
+  expect(hasView(viewId)).toBe(true);
+  expect(await captureView(viewId, "page:2", 1600)).toMatchObject({ at: "page:2", width: 800, height: 1100, version: "v2" });
+  expect(shutter).toHaveBeenCalledWith("page:2", 1600);
 });
 
 test("a page turn reports again without opening a second view", async () => {

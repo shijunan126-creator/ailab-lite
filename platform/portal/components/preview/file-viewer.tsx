@@ -15,6 +15,7 @@ import DocumentPages from "./pages";
 import PdfDocument from "./pdf";
 import PdfSelectionBar from "./pdf-selection-bar";
 import type { PdfReveal, PdfSelection } from "./pdf-document";
+import type { CapturePage } from "../../lib/pdf-capture";
 import DocLoading, { loadingShape } from "./doc-loading";
 import OfficeView, { MAX_NATIVE_BYTES, officeKind, type OfficeDoc, type OfficeReveal } from "./office-view";
 import { DocTools, DocToolsSlot } from "./doc-tools";
@@ -196,6 +197,7 @@ export function PagedPreview({
   page,
   reveal,
   onView,
+  onCapture,
   onReference,
   onAsk,
 }: {
@@ -205,6 +207,8 @@ export function PagedPreview({
   reveal?: PdfReveal | null;
   /** Where the reader is (the page on screen and their selection), for the model. */
   onView?: (at: string, selection: PdfSelection | null) => void;
+  /** Receives the shutter for the printed page, so capture_view reaches this file. */
+  onCapture?: (capture: CapturePage) => void;
   /** A selection in the PDF text layer can be quoted or asked about, like in the native viewer. */
   onReference?: (ref: DocRef, label: string) => void;
   onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
@@ -233,7 +237,7 @@ export function PagedPreview({
       // The server also keeps the printed PDF: PDF.js gives text selection, search and zoom over the
       // same LibreOffice layout, and the page images remain the fallback when it cannot be fetched.
       return preview.pdf ? (
-        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} initialPage={page} reveal={reveal} onView={onView} onSelect={onAsk || onReference ? setSelection : undefined}>
+        <PdfDocument url={source.asset(file.id, preview.pdf)} title={file.filename} initialPage={page} reveal={reveal} onView={onView} onCapture={onCapture} onSelect={onAsk || onReference ? setSelection : undefined}>
           {selection && (onAsk || onReference) ? (
             <PdfSelectionBar
               selection={selection}
