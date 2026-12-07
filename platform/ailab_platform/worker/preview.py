@@ -162,6 +162,7 @@ def process_preview(file_id: str, job_id: str, platform: PlatformClient | None =
                 reason = str(exc) if isinstance(exc, ValueError | IsolationError) else "render_failed"
                 manifest = {"status": "failed", "kind": manifest.get("kind"), "reason": reason[:200]}
             published = False
+            source_gone = False
             try:
                 publish_started = time.monotonic()
                 platform.complete_preview(file_id, job_id, manifest, assets)
@@ -171,16 +172,30 @@ def process_preview(file_id: str, job_id: str, platform: PlatformClient | None =
                 if exc.status == 404:
                     # Only this writer's unpublished grants are ours to clean;
                     # source deletion owns older/current generation invalidation.
+                    source_gone = True
                     return {"skipped": "deleted"}
                 if exc.status == 409:
+                    source_gone = True
                     return {"skipped": "superseded"}
                 raise
             finally:
+                render_released = True
                 if render_lease_id and render_generation:
+                    render_released = False
                     try:
                         platform.finish_render(render_lease_id, job_id, "preview", render_generation, published)
+                        render_released = True
                     except Exception:
                         log.warning("render completion failed; lease expiry will release it", exc_info=True)
+                if source_gone and render_released and ownership and hasattr(platform, "file_work_stopped"):
+                    from ..runtime_context import attempt_id_var
+
+                    attempt = attempt_id_var.get()
+                    if attempt:
+                        try:
+                            platform.file_work_stopped(job_id, attempt)
+                        except Exception:
+                            log.warning("file_work_stopped failed; lease expiry will release it", exc_info=True)
             return manifest
     finally:
         try:

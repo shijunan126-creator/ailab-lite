@@ -331,3 +331,68 @@ def test_inline_pdf_pages_bind_their_canonical_renders():
         item = plan["items"][0]
         assert item["inline"]
         assert [(page["page"], page["digest"], page["content_type"]) for page in item["visual_pages"]] == [(1, "d1", "image/png")]
+
+
+def test_worker_preview_acknowledges_stopped_when_complete_returns_409_and_requires_confirmed_render_release():
+    from ailab_platform.clients import ClientError
+    from ailab_platform.runtime_context import attempt_id_var
+    from ailab_platform.worker.preview import process_preview
+
+    class FakePlatform:
+        def __init__(self, *, render_lease=False, fail_finish=False):
+            self.stopped = []
+            self.finished = []
+            self.render_lease = render_lease
+            self.fail_finish = fail_finish
+
+        def get_file(self, file_id, job=None):
+            return {
+                "id": file_id,
+                "filename": "doc.docx",
+                "sha256": "a" * 64,
+                "status": "ready",
+                "meta": {"preview_job_id": "job-1", "preview": {"status": "pending", "kind": "pages"}},
+            }
+
+        def start_file_work(self, job_id):
+            return {"status": "running", "execution_deadline": None}
+
+        def render_preview(self, file_id, job_id):
+            return {
+                "preview": {"status": "ready", "kind": "pages", "pages": ["p-1.png"], "page_count": 1},
+                "assets": {
+                    "p-1.png": {"key": f"derived/{file_id}/preview/{job_id}/p-1.png", "content_type": "image/png", "sha256": "b" * 64}
+                },
+                **({"render_lease_id": "lease-1", "render_generation": "gen-1"} if self.render_lease else {}),
+            }
+
+        def complete_preview(self, file_id, job_id, manifest, assets):
+            raise ClientError("POST", f"/internal/files/{file_id}/preview", 409, "preview job superseded")
+
+        def finish_render(self, lease_id, job_id, kind, generation, published):
+            self.finished.append((lease_id, published))
+            if self.fail_finish:
+                raise RuntimeError("broker unreachable")
+
+        def file_work_stopped(self, op_id, attempt):
+            self.stopped.append((op_id, attempt))
+            return {"status": "failed"}
+
+    # Confirmed render release -> acknowledges stopped immediately
+    confirmed = FakePlatform(render_lease=True, fail_finish=False)
+    tok = attempt_id_var.set("attempt-ok")
+    try:
+        assert process_preview("fil_1", "job-1", platform=confirmed) == {"skipped": "superseded"}
+    finally:
+        attempt_id_var.reset(tok)
+    assert confirmed.finished == [("lease-1", False)]
+    assert confirmed.stopped == [("job-1", "attempt-ok")]
+
+    # Unconfirmed render release -> does NOT acknowledge stopped (lane stays charged until expiry)
+    unconfirmed = FakePlatform(render_lease=True, fail_finish=True)
+    tok = attempt_id_var.set("attempt-lost")
+    try:
+        assert process_preview("fil_2", "job-1", platform=unconfirmed) == {"skipped": "superseded"}
+    finally:
+        attempt_id_var.reset(tok)
+    assert unconfirmed.stopped == []

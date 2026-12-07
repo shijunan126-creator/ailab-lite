@@ -252,7 +252,10 @@ class Stopped(BaseModel):
     attempt: str = Field(min_length=1, max_length=40)
 
 
-@router.post("/{operation_id}/stopped", dependencies=[Depends(require_scope("files:read_for_document", "files:read_for_preview"))])
+@router.post(
+    "/{operation_id}/stopped",
+    dependencies=[Depends(require_scope("files:read_for_document", "files:read_for_preview", "files:preview_write"))],
+)
 def execution_stopped(operation_id: str, body: Stopped, db: Session = Depends(get_db)):
     row = db.get(DocumentOperation, operation_id, populate_existing=True)
     if not row:
