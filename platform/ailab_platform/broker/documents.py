@@ -170,7 +170,8 @@ class DocumentReader:
         from ..clients import PlatformClient
 
         check_method = "file_work_owned" if preview else "native_owned"
-        shared = self.manager.platform if hasattr(self.manager.platform, check_method) else None
+        platform = getattr(self.manager, "platform", None)
+        shared = platform if hasattr(platform, check_method) else None
         stopped = threading.Event()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="document-parser") as executor:
             task = executor.submit(contextvars.copy_context().run, self.manager.exec, handle.lease_id, command, timeout)
@@ -208,7 +209,7 @@ class DocumentReader:
                     attempt = attempt_id_var.get()
                     if attempt:
                         try:
-                            stopper = self.manager.platform if hasattr(self.manager.platform, "file_work_stopped") else None
+                            stopper = platform if hasattr(platform, "file_work_stopped") else None
                             with nullcontext(stopper) if stopper is not None else PlatformClient(service="broker") as client:
                                 client.file_work_stopped(operation_id, attempt)
                         except Exception:
