@@ -1,8 +1,9 @@
 import hashlib
 import time
+from datetime import UTC, datetime, timedelta
 
 from ailab_platform.db import SessionLocal
-from ailab_platform.models import FileObject, RenderedPage
+from ailab_platform.models import DocumentOperation, FileObject, RenderedPage
 from ailab_platform.storage import get_storage
 from tests.test_ledger_protocol import AUTH, api  # noqa: F401
 from tests.test_service_identity import identities  # noqa: F401
@@ -86,6 +87,22 @@ def test_page_publication_can_publish_printed_pdf_and_page_text_early(api, ident
             "preview_requested_at": time.time(),
             "preview": {"status": "pending", "kind": "pages"},
         }
+        db.add(
+            DocumentOperation(
+                id="job",
+                file_id=fid,
+                user_id=file.user_id,
+                identity="preview",
+                lane="preview",
+                kind="preview",
+                job_id="job",
+                source_version=file.sha256,
+                binding={},
+                status="running",
+                attempt_token="tok-early-pdf",
+                deadline=datetime.now(UTC) + timedelta(minutes=5),
+            )
+        )
         db.commit()
     page_data = b"page-1"
     page_key = f"derived/{fid}/preview/job/p-1.png"
