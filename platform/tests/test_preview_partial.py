@@ -72,3 +72,45 @@ def test_workbook_page_publication_records_a_version_bound_sheet_outline(api, id
         assert sheet_mapping(file) == [{"sheet": "Revenue", "pages": [1, 2]}, {"sheet": "Scanned", "pages": [3, 4]}]
         file.sha256 = "changed"
         assert sheet_mapping(file) is None
+
+
+def test_page_publication_can_publish_printed_pdf_and_page_text_early(api, identities):  # noqa: F811
+    response = api.post("/v1/files", headers=AUTH, files={"upload": ("report.docx", b"docx", "application/octet-stream")})
+    fid = response.json()["id"]
+    with SessionLocal() as db:
+        file = db.get(FileObject, fid)
+        file.status = "ready"
+        file.meta = {
+            **(file.meta or {}),
+            "preview_job_id": "job",
+            "preview_requested_at": time.time(),
+            "preview": {"status": "pending", "kind": "pages"},
+        }
+        db.commit()
+    page_data = b"page-1"
+    page_key = f"derived/{fid}/preview/job/p-1.png"
+    pdf_data = b"%PDF-1.4 early"
+    pdf_key = f"derived/{fid}/preview/job/document.pdf"
+    get_storage().put_bytes(page_key, page_data, "image/png")
+    get_storage().put_bytes(pdf_key, pdf_data, "application/pdf")
+    body = {
+        "job_id": "job",
+        "name": "p-1.png",
+        "page_count": 3,
+        "asset": {"key": page_key, "content_type": "image/png", "sha256": hashlib.sha256(page_data).hexdigest()},
+        "pdf_asset": {"key": pdf_key, "content_type": "application/pdf", "sha256": hashlib.sha256(pdf_data).hexdigest()},
+        "pages_text": ["Page one", "Page two", "Page three"],
+    }
+    url = f"/internal/files/{fid}/preview-page"
+    bad_key = {**body, "pdf_asset": {**body["pdf_asset"], "key": f"derived/{fid}/preview/job/other.pdf"}}
+    assert api.post(url, headers=identities["broker"], json=bad_key).status_code == 400
+    bad_mime = {**body, "pdf_asset": {**body["pdf_asset"], "content_type": "image/png"}}
+    assert api.post(url, headers=identities["broker"], json=bad_mime).status_code == 400
+    assert api.post(url, headers=identities["broker"], json=body).status_code == 200
+    preview = api.get(f"/v1/files/{fid}/preview", headers=AUTH).json()
+    assert preview["status"] == "pending"
+    assert preview["pages"] == ["p-1.png"]
+    assert preview["pdf"] == "document.pdf"
+    assert preview["pages_text"] == ["Page one", "Page two", "Page three"]
+    pdf_res = api.get(f"/v1/files/{fid}/preview/document.pdf", headers=AUTH)
+    assert pdf_res.status_code == 200 and pdf_res.content == pdf_data

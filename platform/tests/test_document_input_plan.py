@@ -396,3 +396,22 @@ def test_worker_preview_acknowledges_stopped_when_complete_returns_409_and_requi
     finally:
         attempt_id_var.reset(tok)
     assert unconfirmed.stopped == []
+
+
+def test_execute_owned_wakes_immediately_when_command_finishes():
+    import time
+    from types import SimpleNamespace
+
+    from ailab_platform.broker.documents import DocumentReader
+    from ailab_platform.sandbox.base import LeaseHandle
+
+    class FastManager:
+        def exec(self, lease_id, command, timeout):
+            return SimpleNamespace(exit_code=0, stdout="ok", stderr="")
+
+    reader = DocumentReader(FastManager())
+    started = time.monotonic()
+    result = reader._execute_owned(LeaseHandle("l1", "ref1"), "echo ok", 30, "f1", "j1", True, preview=True, operation_id="j1")
+    elapsed = time.monotonic() - started
+    assert result.stdout == "ok"
+    assert elapsed < 0.4, f"expected immediate wakeup, took {elapsed:.3f}s"

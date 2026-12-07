@@ -1320,6 +1320,12 @@ def publish_preview_page(
             or asset["content_type"] != ("image/png" if body.name.endswith(".png") else "image/jpeg")
         ):
             raise HTTPException(400, "invalid preview page")
+        pdf_asset = body.pdf_asset.model_dump() if body.pdf_asset else None
+        if pdf_asset and (
+            not re.fullmatch(r"derived/" + re.escape(file_id) + r"/preview/(?:[A-Za-z0-9_-]{1,100}/)?document\.pdf", pdf_asset["key"])
+            or pdf_asset["content_type"] != "application/pdf"
+        ):
+            raise HTTPException(400, "invalid preview pdf")
         meta["preview_requested_pages"] = [p for p in (meta.get("preview_requested_pages") or []) if p != page]
         meta["render_page_count"] = body.page_count
         if body.sheet_pages:
@@ -1337,7 +1343,8 @@ def publish_preview_page(
         if operation:
             from .derived_assets import publish_writer
 
-            publish_writer(db, file.id, body.job_id, operation.attempt_token, keys=[asset["key"]])
+            keys = [asset["key"], *([pdf_asset["key"]] if pdf_asset else [])]
+            publish_writer(db, file.id, body.job_id, operation.attempt_token, keys=keys)
         from ..models import RenderedPage
 
         existing = db.get(RenderedPage, (file.id, page, "poppler-1280-v1"))
@@ -1354,8 +1361,14 @@ def publish_preview_page(
             names = set(manifest.get("pages") or [])
             names.add(body.name)
             manifest.update(kind="pages", pages=sorted(names, key=lambda name: int(name[2:-4])), page_count=body.page_count)
+            preview_assets = {**(meta.get("preview_assets") or {}), body.name: asset}
+            if pdf_asset:
+                manifest["pdf"] = "document.pdf"
+                preview_assets["document.pdf"] = pdf_asset
+            if body.pages_text:
+                manifest["pages_text"] = body.pages_text
             meta["preview"] = manifest
-            meta["preview_assets"] = {**(meta.get("preview_assets") or {}), body.name: asset}
+            meta["preview_assets"] = preview_assets
             file.meta = meta
         from .file_dependencies import wake_file
 

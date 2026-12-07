@@ -95,6 +95,9 @@ class PreviewPagePublication(BaseModel):
     asset: PreviewAsset
     # Spreadsheet renders only: where each printed sheet starts in this PDF.
     sheet_pages: list[SheetStart] | None = Field(default=None, min_length=1, max_length=200)
+    # Optional early printed PDF + page text so interactive viewers open PDF.js before remaining PNGs finish.
+    pdf_asset: PreviewAsset | None = None
+    pages_text: list[str] | None = Field(default=None, max_length=40)
 
     @model_validator(mode="after")
     def ordered_sheets(self):

@@ -20,11 +20,11 @@ import DocLoading, { loadingShape } from "./doc-loading";
 import { DocTools, DocToolsSlot } from "./doc-tools";
 
 // A small file renders in a fraction of a second: the first checks come soon, then back off to the steady interval.
-const POLL_FIRST_MS = 300;
+const POLL_FIRST_MS = 200;
 /** Above this a PDF is left to the server's page images: a browser holding several copies of a huge file is worse
  * than losing its text layer. */
 const MAX_PRINTED_PDF = 64 * 1024 * 1024;
-const POLL_MS = 1500;
+const POLL_MS = 600;
 
 /** Where a viewed file's preview comes from: the user's own library, or a share someone opened to them (`shareId`). */
 export type FileSource = { preview: (fileId: string) => string; asset: (fileId: string, name: string) => string; shareId?: string };

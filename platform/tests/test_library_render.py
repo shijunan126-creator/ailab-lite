@@ -30,7 +30,7 @@ def setup_renderer(tmp_path, content, filename):
         "meta": {"preview_job_id": "job", "preview": {"status": "pending"}},
     }
     api.download_file = lambda fid, target, **bound: Path(target).write_bytes(content)
-    api.publish_preview_page = lambda *args: None
+    api.publish_preview_page = lambda *args, **kwargs: None
     execute = manager.provider.exec
 
     def mock_listener(ref, command, timeout):
@@ -538,3 +538,61 @@ def test_normal_render_failure_does_not_call_file_work_stopped(tmp_path):
         attempt_id_var.reset(token)
     assert manager.active_leases() == []
     assert stopped == []
+
+
+def test_interactive_render_downloads_pdf_once_reuses_manifest_page_text_and_publishes_pdf_early(tmp_path):
+    """Interactive previews avoid a second pdftotext exec, download document.pdf once, and publish it with page 1."""
+    import json
+
+    manager, renderer, _ = setup_renderer(tmp_path, b"fake-docx", "deck.docx")
+    downloads = []
+    original_download = manager._download
+
+    def tracked_download(lease, path, local, limit):
+        downloads.append(path)
+        return original_download(lease, path, local, limit)
+
+    manager._download = tracked_download
+    published_calls = []
+    manager.platform.publish_preview_page = lambda fid, job, name, count, asset, **extra: published_calls.append((name, count, extra))
+    commands = []
+
+    def fake_exec(lease_id, command, timeout=60):
+        commands.append(command)
+        root = manager.provider.root / manager.store.get(lease_id)["provider_ref"] / "workspace"
+        if "/workspace/.ailab/first" in command:
+            first_dir = root / ".ailab/first"
+            first_dir.mkdir(parents=True, exist_ok=True)
+            (first_dir / "p-1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (first_dir / "document.pdf").write_bytes(b"%PDF-1.4\n%fake")
+            return SimpleNamespace(
+                exit_code=0,
+                stdout=json.dumps(
+                    {
+                        "kind": "pages",
+                        "pages": ["p-1.png"],
+                        "page_count": 1,
+                        "pdf_cache": "document.pdf",
+                        "pages_text": ["Revenue Q4"],
+                    }
+                ),
+                stderr="",
+            )
+        raise AssertionError(f"unexpected extra exec: {command}")
+
+    manager.exec = fake_exec
+    result = renderer.render("file", "job")
+    published(manager, result)
+
+    # No separate pdftotext exec was spawned.
+    assert not any("pdftotext" in cmd for cmd in commands)
+    # document.pdf was downloaded from the sandbox exactly once, not twice.
+    assert downloads.count("/workspace/.ailab/first/document.pdf") == 1
+    # Page 1 publication already carries pdf_asset and pages_text for immediate PDF.js opening.
+    assert len(published_calls) == 1
+    name, count, extra = published_calls[0]
+    assert name == "p-1.png" and count == 1
+    assert extra["pdf_asset"]["key"] == "derived/file/preview/job/document.pdf"
+    assert extra["pages_text"] == ["Revenue Q4"]
+    assert result["preview"]["pdf"] == "document.pdf"
+    assert result["preview"]["pages_text"] == ["Revenue Q4"]

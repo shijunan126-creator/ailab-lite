@@ -367,7 +367,16 @@ class PlatformClient(_PlatformApi):
         ).json()
 
     def publish_preview_page(
-        self, file_id: str, job_id: str, name: str, page_count: int, asset: dict, *, sheet_pages: list[dict] | None = None
+        self,
+        file_id: str,
+        job_id: str,
+        name: str,
+        page_count: int,
+        asset: dict,
+        *,
+        sheet_pages: list[dict] | None = None,
+        pdf_asset: dict | None = None,
+        pages_text: list[str] | None = None,
     ) -> dict:
         return self._send(
             self._req(
@@ -379,6 +388,8 @@ class PlatformClient(_PlatformApi):
                     "page_count": page_count,
                     "asset": asset,
                     **({"sheet_pages": sheet_pages} if sheet_pages else {}),
+                    **({"pdf_asset": pdf_asset} if pdf_asset else {}),
+                    **({"pages_text": pages_text} if pages_text else {}),
                 },
             )
         ).json()
