@@ -117,6 +117,16 @@ def model_input(run_id: str, db: Session = Depends(get_db)) -> dict:
     return out
 
 
+@router.get("/{run_id}/skills", dependencies=[Depends(require_scope("runs:read"))])
+def run_skills(run_id: str, db: Session = Depends(get_db)) -> dict:
+    """Lightweight refresh of disabled/personal skills without loading parent checkpoints or attachments."""
+    run = _run_or_404(db, run_id)
+    if not conversation_available(db, run):
+        raise HTTPException(404, "run not found")
+    owner = db.get(User, run.user_id)
+    return skill_input_for(db, owner, run)
+
+
 @router.get("/{run_id}/model-context", dependencies=[Depends(require_scope("runs:read"))])
 def model_context(run_id: str, after: str | None = None, db: Session = Depends(get_db)) -> dict:
     run = _run_or_404(db, run_id)

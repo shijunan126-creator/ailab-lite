@@ -16,6 +16,7 @@ import random
 import re
 import time
 from collections.abc import Awaitable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TypeVar
 from uuid import uuid4
@@ -76,6 +77,7 @@ from .tools import (
 )
 
 log = logging.getLogger("ailab.agent")
+_defer_tool_admission: ContextVar[bool] = ContextVar("defer_tool_admission", default=False)
 
 T = TypeVar("T")
 CANCEL_POLL_SECONDS = 2.0
@@ -89,7 +91,20 @@ WRAP_UP_NOTE = "（平台提示：本轮只剩 {n} 次工具调用。请尽快�
 OUT_OF_STEPS_NOTE = "（平台提示：本轮的步数已用完。不要再调用工具，直接用文字告诉用户已经完成了什么、还有什么没完成、下一轮可以怎么继续。）"
 # Read-only workspace lookups: the same turn may run several at once, each saving a sandbox round trip.
 # They never touch /workspace or the tool log's ordering, so results can be gathered and appended in ordinal order.
-READ_ONLY_TOOLS = frozenset({"read", "ls", "grep", "find", deferred.CALL})
+READ_ONLY_TOOLS = frozenset(
+    {
+        "read",
+        "ls",
+        "grep",
+        "find",
+        deferred.CALL,
+        "current_time",
+        "search_library",
+        "resolve_attachment",
+        "search_capabilities",
+        "ui_components",
+    }
+)
 # Web tools are not read-only for the checkpoint: each result is durable, so a resume reuses it instead
 # of spending another external request. They are independent of the workspace and of each other, so the
 # same turn may still run several at once.
@@ -119,8 +134,13 @@ def _tools_for_run(run):
 def _deferred_tools(run) -> dict[str, dict]:
     """Definitions of the on-demand tools the frozen request lists. Only the names are frozen: a definition reaches the
     model as an appended tool result, so the current one is the right one even after a deploy."""
+    if "_fixed_catalog" in run and "_deferred_catalog" in run:
+        return run["_deferred_catalog"]
     wanted = deferred.names(_tools_for_run(run))
-    return {t["function"]["name"]: t for t in _full_catalog(run) if t["function"]["name"] in wanted} if wanted else {}
+    defs = {t["function"]["name"]: t for t in _full_catalog(run) if t["function"]["name"] in wanted} if wanted else {}
+    if "_fixed_catalog" in run:
+        run["_deferred_catalog"] = defs
+    return defs
 
 
 def _available_names(run) -> set[str]:
@@ -416,6 +436,7 @@ class AgentLoop:
         self._steer_pending: set[str] = set()
         self._budgets: dict[str, WorkBudget] = {}
         self._module_views: dict[str, ModuleVisibility] = {}
+        self._cancel_checks: dict[str, asyncio.Task[bool]] = {}
         self.llm = llm  # tests inject one; otherwise each run uses its catalog model's client
 
     def _context(self, run_id):
@@ -436,9 +457,7 @@ class AgentLoop:
         except Exception:
             log.warning("event append failed run=%s type=%s", run_id, type_, exc_info=True)
 
-    async def _is_canceled(self, run_id: str) -> bool:
-        """True if the user canceled. A failed check counts as "not canceled": one API
-        hiccup must not fail a run whose task is fine."""
+    async def _poll_canceled(self, run_id: str) -> bool:
         try:
             # the light /state endpoint, not the full run with artifacts and usage: this runs every couple of seconds
             heartbeat = await self.platform.get_run_state(run_id)
@@ -455,6 +474,17 @@ class AgentLoop:
         except Exception:
             log.warning("cancel check failed for %s; assuming not canceled", run_id, exc_info=True)
             return False
+
+    async def _is_canceled(self, run_id: str) -> bool:
+        """True if the user canceled. Concurrent polls for the same run share one in-flight request."""
+        task = self._cancel_checks.get(run_id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._poll_canceled(run_id))
+            self._cancel_checks[run_id] = task
+            task.add_done_callback(
+                lambda done, rid=run_id: self._cancel_checks.pop(rid, None) if self._cancel_checks.get(rid) is done else None
+            )
+        return await asyncio.shield(task)
 
     async def _interruptible(self, run_id: str, awaitable: Awaitable[T], *, steerable: bool = False) -> T:
         """Await a model call or tool, abandoning it if the user cancels the run.
@@ -755,6 +785,7 @@ class AgentLoop:
         tool_choice=None,
         allow_fallback=True,
         continues_prefix=False,
+        usage_state=None,
     ):
         offered = tools_for_turn() if tools is None else tools
         catalog = get_catalog()
@@ -767,14 +798,13 @@ class AgentLoop:
         candidates = policy.candidates(model, required)
         if not allow_fallback:
             candidates = candidates[:1]
+        anchor_state = self._states.get(run_id, {}) if usage_state is None else usage_state
         announced_model = None
         for index, spec in enumerate(candidates):
             if not quiet and run.get("_last_model") and run["_last_model"] != spec.id and announced_model != spec.id:
                 await self._event(run_id, "agent.context_boundary", {"reason": "model_changed"})
                 announced_model = spec.id
-            if request_tokens(self._states.get(run_id, {}), spec.id, messages, offered) + min(
-                128, spec.context_tokens // 100
-            ) > policy.input_budget(spec):
+            if request_tokens(anchor_state, spec.id, messages, offered) + min(128, spec.context_tokens // 100) > policy.input_budget(spec):
                 raise LLMError(f"context budget exceeded for {spec.id}")
             client = llm if spec.id == model else llm_for(spec.id)
             for retry in range(settings.llm_max_retries + 1):
@@ -791,6 +821,7 @@ class AgentLoop:
                         max_output_tokens=max_output_tokens,
                         tool_choice=tool_choice,
                         continues_prefix=continues_prefix,
+                        usage_state=usage_state,
                     )
                 except LLMError as exc:
                     if (
@@ -861,6 +892,7 @@ class AgentLoop:
         max_output_tokens=None,
         tool_choice=None,
         continues_prefix=False,
+        usage_state=None,
     ):
         if messages and hasattr(self.platform, "get_memory_context") and not quiet:
             await self._context(run_id).refresh_memory(run_id, messages)
@@ -873,7 +905,8 @@ class AgentLoop:
         writer = _DeltaWriter(self, run_id, step)
         thinker = _DeltaWriter(self, run_id, step, "agent.thinking")
         offered = tools_for_turn() if tools is None else tools
-        estimated_input = request_tokens(self._states.get(run_id, {}), model, messages, offered)
+        anchor_state = self._states.get(run_id, {}) if usage_state is None else usage_state
+        estimated_input = request_tokens(anchor_state, model, messages, offered)
         if not quiet:
             metrics.CONTEXT_INPUT_TOKENS.observe(estimated_input)
         spec = get_catalog().get(model)
@@ -982,7 +1015,7 @@ class AgentLoop:
             metrics.LLM_CALLS.labels(model_label, "error").inc()
             try:
                 settled = await submit()
-                run["_ledger_tokens"] = settled["run_tokens"]
+                run["_ledger_tokens"] = max(run.get("_ledger_tokens", 0), settled["run_tokens"])
             except Exception as settlement_error:
                 log.warning("usage settlement pending reaper call=%s", call.call_id, exc_info=True)
                 raise RuntimeError("model usage settlement failed; execution stopped") from settlement_error
@@ -993,13 +1026,14 @@ class AgentLoop:
             # Exhausted settlement retries stop execution before tools or another call.
             # The durable intent remains charged until the reaper makes the gap visible.
             settled = await submit()
-            run["_ledger_tokens"] = settled["run_tokens"]
+            run["_ledger_tokens"] = max(run.get("_ledger_tokens", 0), settled["run_tokens"])
             actual = call.usage.get("prompt_tokens", 0)
             if actual > 0:
                 metrics.CONTEXT_DELTA_ERROR.labels("anchor_delta").observe((estimated_input - actual) / actual)
                 raw = estimator.estimate(model, {"messages": messages, "tools": offered})
                 metrics.CONTEXT_DELTA_ERROR.labels("raw").observe((raw - actual) / actual)
-                record_usage(self._states.setdefault(run_id, fresh_state()), model, messages, offered, actual)
+                target_state = self._states.setdefault(run_id, fresh_state()) if usage_state is None else usage_state
+                record_usage(target_state, model, messages, offered, actual)
             response.thinking_seconds = thinker.seconds
             if not quiet:
                 run["_last_model"] = model
@@ -1161,13 +1195,33 @@ class AgentLoop:
         self, turn: _Turn, run_id: str, llm, base: list[dict], lease_id: str, index: int, task: dict, step: int, invocation: str = ""
     ) -> dict:
         run, model, offered = turn.run, turn.run.get("model") or "", turn.offered
+        parent_state = self._states.get(run_id, {})
+        subtask_state = {
+            "context_epoch": parent_state.get("context_epoch", 0),
+            "context_abi_version": parent_state.get("context_abi_version"),
+            "tool_catalog_v1": offered,
+            "prompt_anchors": [a for a in parent_state.get("prompt_anchors", []) if a.get("end", 0) <= len(base)],
+        }
+        if offered is parent_state.get("tool_catalog_v1") and isinstance(parent_state.get("tool_catalog_fingerprint"), str):
+            subtask_state["tool_catalog_fingerprint"] = parent_state["tool_catalog_fingerprint"]
         messages = [*base, {"role": "user", "content": subtasks.BRIEF.format(**task)}]
         await self._event(run_id, "agent.subtask", {"index": index, "title": task["title"], "status": "started"})
         report, status, used = "", "incomplete", 0
         for used in range(1, settings.subtask_max_steps + 1):
             try:
                 # A fork of the parent's request: same tools and reasoning setting, so the shared prefix stays cached.
-                response = await self._call_model(llm, run_id, run, model, messages, step, tools=offered, quiet=True, continues_prefix=True)
+                response = await self._call_model(
+                    llm,
+                    run_id,
+                    run,
+                    model,
+                    messages,
+                    step,
+                    tools=offered,
+                    quiet=True,
+                    continues_prefix=True,
+                    usage_state=subtask_state,
+                )
             except LLMError as exc:
                 report, status = f"模型调用失败：{exc}"[:300], "failed"
                 break
@@ -1429,7 +1483,11 @@ class AgentLoop:
                 raise ToolError("对话模式保存技能请传 content；压缩包/脚本修改请切换工作模式")
             wanted = resolve_name(call.arguments.get("name")) if call.name == "load_skill" and call.arguments.get("name") else None
             if (wanted and not wanted.startswith("platform.")) or call.name == "search_capabilities":
-                latest = await self.platform.get_run(run_id)
+                latest = (
+                    await self.platform.get_run_skills(run_id)
+                    if hasattr(self.platform, "get_run_skills")
+                    else await self.platform.get_run(run_id)
+                )
                 turn.disabled_skills = frozenset(latest.get("disabled_skills") or [])
                 turn.personal = {s["name"]: s for s in latest.get("personal_skills") or []}
             if wanted and not wanted.startswith("platform.") and wanted in turn.disabled_skills:
@@ -1518,7 +1576,9 @@ class AgentLoop:
                 state = self._states[run_id]
                 additional = sum(len(item) for item in viewed["images"]) if vision else 0
                 if (
-                    encoded_size(self._context(run_id).snapshot(turn.run.get("_image_files", {}))) + additional + 128_000
+                    encoded_size(self._context(run_id).snapshot(turn.run.get("_image_files", {}), turn.run.setdefault("_image_refs", {})))
+                    + additional
+                    + 128_000
                     > settings.checkpoint_max_bytes
                 ):
                     raise ToolError("当前执行记录空间不足，请减少查看页数或开始新任务")
@@ -1739,17 +1799,18 @@ class AgentLoop:
             if isinstance(path, str):
                 turn.delivered[path] = {"sha256": result["sha256"], "size": result["size"]}
                 self._states[run_id].setdefault("delivery_names", {})[path] = result.get("filename") or path.rsplit("/", 1)[-1]
-        spec = get_catalog().get(turn.run.get("model"))
-        if spec:
-            result = admit_tool_result(
-                ContextBand.for_model(spec, turn.run.get("context_settings")),
-                turn.messages,
-                _tools_for_run(turn.run),
-                self._states[run_id],
-                call,
-                result,
-                image_start=image_start,
-            )
+        if not _defer_tool_admission.get():
+            spec = get_catalog().get(turn.run.get("model"))
+            if spec:
+                result = admit_tool_result(
+                    ContextBand.for_model(spec, turn.run.get("context_settings")),
+                    turn.messages,
+                    _tools_for_run(turn.run),
+                    self._states[run_id],
+                    call,
+                    result,
+                    image_start=image_start,
+                )
         return result
 
     async def _apply_steers(self, run_id: str, turn: _Turn, *, pending: bool | None = None) -> None:
@@ -1802,7 +1863,8 @@ class AgentLoop:
             state["context_model"] = turn.run["_last_model"]
         compact_log(state)
         payload, exceeded = bounded_checkpoint(
-            self._context(run_id).snapshot(turn.run.get("_image_files", {})), settings.checkpoint_max_bytes
+            self._context(run_id).snapshot(turn.run.get("_image_files", {}), turn.run.setdefault("_image_refs", {})),
+            settings.checkpoint_max_bytes,
         )
         # The API stores a checkpoint with a compare-and-set on the step it had seen. Two coroutines
         # that read the same expected_step both succeed locally and one gets 409 stale_step over the
@@ -1890,9 +1952,19 @@ class AgentLoop:
             # The command may still be running in this sandbox: continue waiting on that execution.
             # If the sandbox lost it, the helper says so and nothing is started again.
             # The event keeps the original tool name so the UI closes the step it opened before the restart.
-            resumed = await self._run_tool(
-                turn, run_id, ToolCall(call.id, "bash_wait", {"handle": handle}), step, invocation, event_name=call.name, announce=False
-            )
+            defer = _defer_tool_admission.set(True)
+            try:
+                resumed = await self._run_tool(
+                    turn,
+                    run_id,
+                    ToolCall(call.id, "bash_wait", {"handle": handle}),
+                    step,
+                    invocation,
+                    event_name=call.name,
+                    announce=False,
+                )
+            finally:
+                _defer_tool_admission.reset(defer)
             # No observable result at all (lost execution, an unrecoverable exit state, or the wait itself
             # failed): the model must re-check the workspace, not re-run. A finished command, even with a
             # non-zero exit code, is a real result and passes through untouched.
@@ -2005,9 +2077,11 @@ class AgentLoop:
             result = {"ok": True}
         else:
             identity = delivery_id_var.set(f"{run_id}:{invocation}")
+            defer = _defer_tool_admission.set(True)
             try:
                 result = await self._run_tool(turn, run_id, call, step, invocation)
             finally:
+                _defer_tool_admission.reset(defer)
                 delivery_id_var.reset(identity)
         return result
 
@@ -2127,6 +2201,7 @@ class AgentLoop:
             self._lease_errors.pop(run_id, None)
             self._steer_pending.discard(run_id)
             self._budgets.pop(run_id, None)
+            self._cancel_checks.pop(run_id, None)
 
     async def _process(self, run_id, attempt, attempt_id, checkpoint):
         run = await self.platform.get_run(run_id)
@@ -2323,12 +2398,15 @@ class AgentLoop:
                     if calls and run["_ledger_tokens"] >= settings.run_max_tokens:
                         raise TokenLimit(_token_limit_error(run))
 
+                step_advanced = False
+
                 async def _consume(call, invocation, result, image_start):
                     """Record one tool result: adjust it to the budget, log it, append it, checkpoint.
 
                     Kept separate from execution so a batch of read-only calls can run at once and
                     still be consumed in ordinal order.
                     """
+                    nonlocal step_advanced
                     if spec:
                         result = admit_tool_result(
                             ContextBand.for_model(spec, run.get("context_settings")),
@@ -2374,6 +2452,9 @@ class AgentLoop:
                         if call.name in {"bash_wait", "bash_kill"}:
                             state["snapshotted_execs"] = [*state.get("snapshotted_execs", [])[-7:], job_handle]
                     if call.name not in READ_ONLY_TOOLS:
+                        if not state["pending"] and not state.get("pending_image_inputs") and not state.get("pending_office_skills"):
+                            state["next_step"] += 1
+                            step_advanced = True
                         await self._checkpoint(run_id, turn)
                     if changed:
                         await self._workspace_checkpoint(run_id, turn)
@@ -2419,8 +2500,9 @@ class AgentLoop:
                 for office_name in state.get("pending_office_skills", []):
                     await self._ensure_skill(turn, run_id, office_name, "office")
                 state["pending_office_skills"] = []
-                state["next_step"] += 1
-                await self._checkpoint(run_id, turn)
+                if not step_advanced:
+                    state["next_step"] += 1
+                    await self._checkpoint(run_id, turn)
             budget.update()
             if (
                 not state["finished"]

@@ -90,7 +90,11 @@ class ContextManager:
         try:
             from .checkpoint_budget import encoded_size
 
-            candidate = {**self.snapshot(turn.run.get("_image_files", {})), "artifacts": turn.artifacts, "delivered": turn.delivered}
+            candidate = {
+                **self.snapshot(turn.run.get("_image_files", {}), turn.run.setdefault("_image_refs", {})),
+                "artifacts": turn.artifacts,
+                "delivered": turn.delivered,
+            }
             if encoded_size(candidate) > settings.checkpoint_max_bytes:
                 raise ContextPause("上下文边界超过保存容量，旧进度已保留；请新建对话")
             await self.runtime._checkpoint(self.run_id, turn)
@@ -118,8 +122,8 @@ class ContextManager:
     def append(self, message):
         self.state["messages"].append(deepcopy(message))
 
-    def snapshot(self, image_files):
-        return checkpoint_state(self.state, image_files)
+    def snapshot(self, image_files, image_refs=None):
+        return checkpoint_state(self.state, image_files, image_refs)
 
     def should_compact(self, model, messages, tools, config=None):
         spec = self.catalog().get(model)
@@ -144,8 +148,8 @@ class ContextManager:
         # Inherited fork text names source runs; check the branch copy that the model would now reach.
         aliases = (self.state.get("run_aliases") or {}) if aliases is None else aliases
         revoked = []
-        validated = self.state.setdefault("validated_recall_run_ids", [])
-        known = set(validated)
+        existing = self.state.get("validated_recall_run_ids")
+        known = set(existing or ())
         for index, message in enumerate(messages):
             if message.get("role") != "tool" or message.get("name") != "recall_history":
                 continue
@@ -170,7 +174,7 @@ class ContextManager:
                     revoked.append(index)
                     break
                 known.add(source_id)
-                validated.append(source_id)
+                self.state.setdefault("validated_recall_run_ids", []).append(source_id)
         return revoked
 
     async def _refresh_boundary_memory(self, run_id, context, band=None):
@@ -736,6 +740,8 @@ class ContextManager:
         catalog_rebuilt = False
         if abi_mismatch:
             run.pop("_fixed_catalog", None)
+            run.pop("_deferred_catalog", None)
+            state.pop("tool_catalog_fingerprint", None)
             state["tool_catalog_v1"] = self.tools_for_run(run)
             run["_fixed_catalog"] = state["tool_catalog_v1"]
         elif has_retired_tools(state.get("tool_catalog_v1")):
@@ -743,6 +749,8 @@ class ContextManager:
             # rules it froze name the same tools ("用 exec_wait 等"). Both are refreshed here, in one
             # recorded boundary: the tool list changed, so the prefix is gone either way.
             run.pop("_fixed_catalog", None)
+            run.pop("_deferred_catalog", None)
+            state.pop("tool_catalog_fingerprint", None)
             state["tool_catalog_v1"] = self.tools_for_run(run)
             run["_fixed_catalog"] = state["tool_catalog_v1"]
             catalog_rebuilt = True
@@ -1046,23 +1054,30 @@ class ContextManager:
         state["memory_update_turn"] = marker
 
     async def revalidate_recall(self, run_id, messages):
-        original = deepcopy(self.state)
-        previous = deepcopy(messages)
+        had_validated = "validated_recall_run_ids" in self.state
+        validated_before = list(self.state["validated_recall_run_ids"]) if had_validated else None
         revoked = await self._revoked_recall_results(run_id, messages)
-        if revoked:
-            for index in revoked:
-                messages[index] = {
-                    **messages[index],
-                    "content": json.dumps({"ok": False, "error": "引用的历史已不可用"}, ensure_ascii=False, separators=(",", ":")),
-                }
-            try:
-                await self.runtime._event(run_id, "agent.context_boundary", {"reason": "access_revoked"})
-            except Exception:
-                messages[:] = previous
-                self.state.clear()
-                self.state.update(original)
-                self.state["messages"] = messages
-                raise
+        if not revoked:
+            return
+        original = deepcopy(self.state)
+        if had_validated:
+            original["validated_recall_run_ids"] = validated_before
+        else:
+            original.pop("validated_recall_run_ids", None)
+        previous = list(messages)
+        for index in revoked:
+            messages[index] = {
+                **messages[index],
+                "content": json.dumps({"ok": False, "error": "引用的历史已不可用"}, ensure_ascii=False, separators=(",", ":")),
+            }
+        try:
+            await self.runtime._event(run_id, "agent.context_boundary", {"reason": "access_revoked"})
+        except Exception:
+            messages[:] = previous
+            self.state.clear()
+            self.state.update(original)
+            self.state["messages"] = messages
+            raise
 
     async def _restore_images(self, run_id, run, state):
         import base64
