@@ -2,6 +2,5 @@
 !platform/portal
 platform/portal/node_modules
 platform/portal/.next
-vendor/office-suite/upstream/office-runtime/fixtures
 platform/portal/tests
 platform/portal/*.tsbuildinfo

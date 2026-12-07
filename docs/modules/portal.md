@@ -155,7 +155,7 @@ Portal 的 CSP、样式层级、E2E 钩子、流式合批、发送队列、GenUI
 
 ## 相关决策
 
-- [ADR 0027 Portal 前端栈、流式管线与非阻塞发送](../architecture/adr/0027-portal-ui-stack-and-send-flow.md)：确定 Next/React、Tailwind 层级、CSP、zustand 发送队列、SSE 合批和侧栏原生查看器。
+- [ADR 0027 Portal 前端栈、流式管线与非阻塞发送](../architecture/adr/0027-portal-ui-stack-and-send-flow.md)：确定 Next/React、Tailwind 层级、CSP、zustand 发送队列与 SSE 合批，并记录侧栏原生查看器已移除并统一为打印版预览。
 - [ADR 0028 回答内 Generative UI](../architecture/adr/0028-generative-ui-openui.md)：确定 `openui` 围栏、OpenUI 渲染、控件状态、`HtmlArtifact` 沙箱与复制/打印降级。
 - [ADR 0029 GenUI 组件目录 v2 与按需披露](../architecture/adr/0029-genui-registry-v2.md)：确定组件目录、派生量由组件计算、索引/指南按需读取和目录版本规则。
 - [ADR 0023 平台文件读取执行边界与并发](../architecture/adr/0023-system-document-reader-and-concurrent-capabilities.md)：说明浏览器查看器背后的系统读取边界。
