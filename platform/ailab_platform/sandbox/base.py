@@ -86,6 +86,8 @@ class SandboxProvider(ABC):
     # Render sandboxes keep a private LibreOffice listener warm and convert through it. A provider whose
     # commands run on the host (mock) has no private listener; its conversions start LibreOffice per call.
     office_listener = True
+    # True when get_file_to_path already runs file_size() before streaming, avoiding duplicate broker checks.
+    checks_size_before_download = False
 
     @abstractmethod
     def acquire(
@@ -124,6 +126,11 @@ class SandboxProvider(ABC):
 
     @abstractmethod
     def put_file(self, sandbox_id: str, path: str, data: bytes) -> None: ...
+
+    def put_files(self, sandbox_id: str, files: dict[str, bytes]) -> None:
+        """Write multiple files; providers may batch directory guards and upload transport."""
+        for path, data in files.items():
+            self.put_file(sandbox_id, path, data)
 
     @abstractmethod
     def get_file(self, sandbox_id: str, path: str) -> bytes: ...
@@ -180,9 +187,18 @@ class SandboxProvider(ABC):
         """Delete a file the platform wrote (never a model-chosen path); a missing one is not an error."""
         self.exec(sandbox_id, f"rm -f -- {shlex.quote(path)}", timeout=30)
 
+    def remove_dir(self, sandbox_id: str, path: str) -> None:
+        """Delete a platform-owned directory tree; raises SandboxError on failure."""
+        res = self.exec(sandbox_id, f"rm -rf -- {shlex.quote(path)}", timeout=5)
+        if res.exit_code != 0:
+            raise SandboxError(f"failed to remove directory: {path}")
+
     def reap_expired(self) -> int:
         """Remove sandboxes past their provider-side expiry; returns how many."""
         return 0
 
     def health(self) -> bool:
         return True
+
+    def close(self) -> None:
+        pass

@@ -18,7 +18,7 @@ from ..config import settings
 from ..contracts.file_preview import LOCAL_SHEETS, PAGES, SANDBOX_SHEETS, sheet_starts
 from ..contracts.sandbox import SandboxSpec
 from ..domain.admission import LeasePrincipal
-from .service import LeaseError, LeaseManager
+from .service import LeaseError, LeaseManager, _tool_bytes
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sandbox_tools" / "render_preview.py"
 log = logging.getLogger("ailab.broker.render")
@@ -182,7 +182,7 @@ class LibraryRenderer:
         cache_key = None
         visual = suffix in PAGES or meta.get("ocr_render_job_id") == job_id
         if re.fullmatch(r"[a-f0-9]{64}", digest) and visual and suffix != ".pdf" and not pdf_mime:
-            version = hashlib.sha256(SCRIPT.read_bytes() + b"\0" + self._spec().image.encode()).hexdigest()[:20]
+            version = hashlib.sha256(_tool_bytes(SCRIPT) + b"\0" + self._spec().image.encode()).hexdigest()[:20]
             cache_key = f"derived/{file_id}/render-cache/{digest}/{version}/document.pdf"
         cached_pdf = bool(cache_key and self.storage.exists(cache_key))
         if cached_pdf:
@@ -204,7 +204,7 @@ class LibraryRenderer:
                     self.manager._provider_call("put_file_from_path", lease["provider_ref"], source, local, max_bytes=32 * 1024 * 1024)
             else:
                 self.manager.inject_file(lease, file_id, source, job="preview", preview_job=job_id)
-            self.manager.put_input(lease, "/workspace/.ailab/render_preview.py", SCRIPT.read_bytes())
+            self.manager.put_input(lease, "/workspace/.ailab/render_preview.py", _tool_bytes(SCRIPT))
             phases["inject_seconds"] = time.monotonic() - injection_started
 
         owner = file.get("render_owner_id")
@@ -302,6 +302,7 @@ class LibraryRenderer:
                         phases["first_" + key] = value
                 pdf_asset = None
                 texts = self._validated_page_text(first_manifest.get("pages_text")) if save_pdf else []
+                active_lease = self.manager.get(handle)
                 if save_pdf:
                     if first_manifest.get("pdf_cache") != "document.pdf":
                         raise LeaseError("render_pdf_cache_missing")
@@ -309,7 +310,7 @@ class LibraryRenderer:
                     pdf_started = time.monotonic()
                     # Download the converted PDF once, hash once, and populate both the shared cache and this preview.
                     with self.manager.transfer_file() as pdf_local:
-                        self.manager._download(self.manager.get(handle), source, pdf_local, 32 * 1024 * 1024)
+                        self.manager._download(active_lease, source, pdf_local, 32 * 1024 * 1024)
                         with pdf_local.open("rb") as stream:
                             pdf_digest = hashlib.file_digest(stream, "sha256").hexdigest()
                         if cache_key and not cached_pdf:
@@ -320,9 +321,7 @@ class LibraryRenderer:
                     phases["pdf_export_seconds"] = time.monotonic() - pdf_started
                 interactive_preview = meta.get("ocr_render_job_id") != job_id
                 with self.manager.transfer_file() as local:
-                    self.manager._download(
-                        self.manager.get(handle), f"/workspace/.ailab/first/{names[0]}", local, settings.max_sandbox_read_bytes
-                    )
+                    self.manager._download(active_lease, f"/workspace/.ailab/first/{names[0]}", local, settings.max_sandbox_read_bytes)
                     first = publish_page(
                         names[0],
                         count,
@@ -418,7 +417,7 @@ class LibraryRenderer:
                         raise LeaseError("render_failed")
                     with self.manager.transfer_file() as local:
                         self.manager._download(
-                            self.manager.get(handle),
+                            active_lease,
                             "/workspace/.ailab/thumbnail/template-thumbnail.jpg",
                             local,
                             settings.max_sandbox_read_bytes,
@@ -429,7 +428,7 @@ class LibraryRenderer:
                         self.storage.put_file(key, local, "image/jpeg")
                     assets["template-thumbnail.jpg"] = {"key": key, "content_type": "image/jpeg", "sha256": digest}
                     phases["thumbnail_seconds"] = time.monotonic() - thumb_started
-                generation = self.manager.get(handle)["render_generation"]
+                generation = active_lease["render_generation"]
                 returned = True
                 if save_pdf and not texts:
                     texts = self._page_text(lease_id, "/workspace/.ailab/first/document.pdf")

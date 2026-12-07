@@ -15,6 +15,7 @@ from ..config import settings
 from ..contracts.document_view import PARSER_REVISION
 from ..paths import normalize_path
 from ..worker.viewer import build
+from .service import _tool_bytes
 
 _reader_slot = threading.BoundedSemaphore(1)
 
@@ -59,7 +60,7 @@ def workspace(manager, run_id, user_id, path, operation, selections=None, versio
     helper = Path(__file__).resolve().parents[1] / "sandbox_tools" / "workspace_document.py"
     try:
         manager.register_scratch(lease["lease_id"], directory, time.time() + 120)
-        manager.put_file(lease["lease_id"], directory + "/snapshot.py", helper.read_bytes())
+        manager.put_file(lease["lease_id"], directory + "/snapshot.py", _tool_bytes(helper))
         command = " ".join(shlex.quote(x) for x in (directory + "/snapshot.py", "/workspace", path, source))
         result = manager.exec(lease["lease_id"], "python " + command, 10)
         if result.exit_code:
@@ -120,9 +121,14 @@ def workspace(manager, run_id, user_id, path, operation, selections=None, versio
         if not settings.viewer_reader_path.exists():
             return {"status": "failed", "version": identity["version"], "native": False, "reason": "viewer_reader_unavailable"}
         executor = helper.with_name("office_exec.py")
-        manager.put_file(lease["lease_id"], directory + "/office_exec.py", executor.read_bytes())
-        manager.put_file(lease["lease_id"], directory + "/reader.mjs", settings.viewer_reader_path.read_bytes())
-        manager.put_file(lease["lease_id"], directory + "/request.json", json.dumps({"selections": selections or []}).encode())
+        manager.put_files(
+            lease["lease_id"],
+            {
+                directory + "/office_exec.py": _tool_bytes(executor),
+                directory + "/reader.mjs": settings.viewer_reader_path.read_bytes(),
+                directory + "/request.json": json.dumps({"selections": selections or []}).encode(),
+            },
+        )
         out = directory + "/viewer.json"
         command = (
             f"ln -s /opt/ailab-office/node_modules {directory}/node_modules && "

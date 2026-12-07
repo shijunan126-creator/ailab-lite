@@ -54,9 +54,11 @@ class RedisLeaseStore:
             self.client.eval(
                 "local raw=redis.call('HGET',KEYS[1],ARGV[1]); "
                 "if raw and cjson.decode(raw).version==tonumber(ARGV[2]) then "
+                "redis.call('SREM',KEYS[2],ARGV[1]); "
                 "return redis.call('HDEL',KEYS[1],ARGV[1]) end; return 0",
-                1,
+                2,
                 self.key,
+                self.live_key,
                 lease_id,
                 version,
             )

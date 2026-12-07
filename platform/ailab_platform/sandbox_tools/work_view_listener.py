@@ -28,7 +28,9 @@ PROFILE_RESTART = 81
 
 def touch():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (ROOT / "activity").write_text(str(time.monotonic()), encoding="ascii")
+    tmp = ROOT / f"activity.{os.getpid()}.tmp"
+    tmp.write_text(str(time.monotonic()), encoding="ascii")
+    os.replace(tmp, ROOT / "activity")
 
 
 def memory_bytes(pid):
