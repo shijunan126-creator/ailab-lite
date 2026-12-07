@@ -1,6 +1,6 @@
 "use client";
 
-import { foldText } from "./pdf-highlight";
+import { foldText, needsRunSpace } from "./pdf-highlight";
 
 /** A browser search over a printed document: which pages hold the words, and the line each one sits in. */
 export type PdfHit = { page: number; excerpt: string };
@@ -9,6 +9,19 @@ type PageProxy = { getTextContent(): Promise<{ items: { str?: string }[] }> };
 export type SearchablePdf = { numPages: number; getPage(page: number): Promise<PageProxy> };
 
 const CONTEXT = 16;
+
+function joinItems(items: { str?: string }[]): string {
+  const chunks: string[] = [];
+  let prev = "";
+  for (const item of items) {
+    const str = item.str ?? "";
+    if (!str) continue;
+    if (prev && needsRunSpace(prev, str)) chunks.push(" ");
+    chunks.push(str);
+    prev = str;
+  }
+  return chunks.join("");
+}
 
 /** Every page is asked for its text, in order, until `limit` hits are found: a hit far down a long document
  * still names its page, and a cancellation stops the walk rather than waiting for it. */
@@ -19,7 +32,7 @@ export async function searchDocument(pdf: SearchablePdf, term: string, signal?: 
   for (let page = 1; page <= pdf.numPages && hits.length < limit; page += 1) {
     if (signal?.aborted) break;
     const { items } = await (await pdf.getPage(page)).getTextContent();
-    const raw = items.map((item) => item.str ?? "").join("");
+    const raw = joinItems(items);
     const hay = foldText(raw);
     for (let at = hay.text.indexOf(needle); at >= 0 && hits.length < limit; at = hay.text.indexOf(needle, at + needle.length)) {
       const start = hay.origin[at] ?? 0;

@@ -55,3 +55,10 @@ test("a quote the page does not print leaves it unmarked, and closing the page r
   clearHighlight();
   expect(registry.has("ailab-reveal")).toBe(false);
 });
+
+test("English words split across adjacent spans without trailing spaces still match", () => {
+  const printed = page("Revenue", "grew", "by 12%");
+  expect(markQuote(printed, "Revenue grew by 12%")).toBe(true);
+  const mark = registry.get("ailab-reveal")!;
+  expect(mark.ranges.map((range) => range.toString())).toEqual(["Revenue", "grew", "by 12%"]);
+});
