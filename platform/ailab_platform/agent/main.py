@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from .. import metrics, obs
 from ..catalog import get_catalog
-from ..clients import AsyncPlatformClient, ClientError
+from ..clients import AsyncBrokerClient, AsyncPlatformClient, ClientError
 from ..config import settings
 from ..contracts.jobs import JobEnvelope, RunStatus
 from ..metrics import metrics_response
@@ -88,10 +88,19 @@ async def _with_job_heartbeat(work, platform, job_id, token, *, lease_started_at
         await asyncio.gather(processing, heartbeat, return_exceptions=True)
 
 
-async def handle_message(loop: AgentLoop, queue, msg: Message, topic: str | None = None) -> None:
+async def handle_message(
+    loop: AgentLoop,
+    queue,
+    msg: Message,
+    topic: str | None = None,
+    *,
+    platform: AsyncPlatformClient | None = None,
+    broker: AsyncBrokerClient | None = None,
+) -> None:
     """Process one run message. On shutdown (CancelledError) the run is handed back to the queue."""
     topic = topic or settings.run_queue
-    platform = AsyncPlatformClient()
+    owns_platform = platform is None
+    platform = platform or AsyncPlatformClient()
     token = None
     job_id = msg.payload.get("job_id")
     owned_runtime = None
@@ -123,7 +132,7 @@ async def handle_message(loop: AgentLoop, queue, msg: Message, topic: str | None
             await asyncio.to_thread(queue.ack, topic, msg)
             return
         if loop is None:
-            owned_runtime = loop = AgentLoop(platform=platform)
+            owned_runtime = loop = AgentLoop(platform=platform, broker=broker)
         await _with_job_heartbeat(
             _handle_message(loop, queue, msg, platform, topic=topic, durable=bool(token)),
             platform,
@@ -152,9 +161,10 @@ async def handle_message(loop: AgentLoop, queue, msg: Message, topic: str | None
     finally:
         if execution_token is not None:
             attempt_id_var.reset(execution_token)
-        if owned_runtime is not None:
+        if owned_runtime is not None and broker is None:
             await owned_runtime.broker.aclose()
-        await platform.aclose()
+        if owns_platform:
+            await platform.aclose()
         if trace_token is not None:
             trace_context.reset(trace_token)
 
@@ -213,6 +223,9 @@ async def _handle_message(loop: AgentLoop, queue, msg: Message, platform, *, top
 async def consume_forever() -> None:
     # Fixed consumers take capacity before dequeue: no unbounded task or message prefetch.
     shared = asyncio.Semaphore(settings.agent_concurrency)
+    # Share internal HTTP pools across runs in this process (see clients.py).
+    platform = AsyncPlatformClient()
+    broker = AsyncBrokerClient()
 
     async def pool(topic, slots):
         async def consume(index):
@@ -229,7 +242,7 @@ async def consume_forever() -> None:
                         continue
                     rid = request_id_var.set(str(msg.payload.get("request_id") or msg.payload.get("run_id") or NO_REQUEST))
                     try:
-                        await handle_message(None, queue, msg, topic)
+                        await handle_message(None, queue, msg, topic, platform=platform, broker=broker)
                     except asyncio.CancelledError:
                         raise
                     except Exception:
@@ -260,6 +273,8 @@ async def consume_forever() -> None:
             log.error("Agent drain deadline exceeded; unacknowledged durable jobs will recover")
         if group.done():
             await group
+        await broker.aclose()
+        await platform.aclose()
 
 
 def begin_drain(loop: asyncio.AbstractEventLoop) -> None:

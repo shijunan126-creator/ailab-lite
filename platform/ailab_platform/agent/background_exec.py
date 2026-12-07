@@ -18,6 +18,8 @@ import math
 import re
 import shlex
 import time
+from collections import OrderedDict
+from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
@@ -104,16 +106,25 @@ class _BoundedOutput:
         return f"{self.head}\n...[elided {elided} chars]...\n{self.tail}"
 
 
+MAX_TRACKED_HELPERS = 512
+
+
+@lru_cache(maxsize=1)
+def _helper_source() -> tuple[bytes, str]:
+    source = Path(__file__).with_name("background_helper.py").read_bytes()
+    return source, hashlib.sha256(source).hexdigest()
+
+
 async def _control(broker, lease_id: str, payload: dict, seconds: int) -> dict:
     """One bounded sandbox round trip: the helper waits at most ``seconds`` for the command and answers."""
-    source = Path(__file__).with_name("background_helper.py").read_bytes()
-    digest = hashlib.sha256(source).hexdigest()
+    source, digest = _helper_source()
     installed = getattr(broker, "_background_helpers", None)
     if installed is None:
-        installed = broker._background_helpers = set()
+        installed = broker._background_helpers = OrderedDict()
     helper = f"/tmp/ailab-background/helper-{digest}.py"
     staging = f"/workspace/.ailab-helper-{digest}.py"
-    if (lease_id, digest) not in installed:
+    key = (lease_id, digest)
+    if key not in installed:
         await broker.put_file(lease_id, staging, source)
     request = f"/workspace/.ailab-exec-{uuid4().hex}.json"
     await broker.put_file(lease_id, request, json.dumps(payload, ensure_ascii=False).encode())
@@ -133,7 +144,13 @@ async def _control(broker, lease_id: str, payload: dict, seconds: int) -> dict:
     result = await broker.exec(lease_id, command, math.ceil(seconds + CONTROL_GRACE_SECONDS))
     if result.get("exit_code") != 0:
         raise ValueError("后台命令控制失败：" + str(result.get("stderr", ""))[-500:])
-    installed.add((lease_id, digest))
+    if isinstance(installed, OrderedDict):
+        installed[key] = True
+        installed.move_to_end(key)
+        while len(installed) > MAX_TRACKED_HELPERS:
+            installed.popitem(last=False)
+    else:
+        installed.add(key)
     return json.loads(result["stdout"])
 
 

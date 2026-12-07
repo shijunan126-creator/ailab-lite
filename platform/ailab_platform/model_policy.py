@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 
 from .catalog import Catalog, ModelSpec
 from .config import settings
@@ -26,7 +25,7 @@ class TokenEstimator:
             return item
 
         text = json.dumps(bounded(value), ensure_ascii=False)
-        wide = len(re.findall(r"[^\x00-\x7f]", text))
+        wide = len(text) - len(text.encode("ascii", "ignore"))
         return images * settings.vision_input_tokens + 32 + wide + (len(text) - wide + 3) // 4
 
     def estimate(self, alias: str, value: object) -> int:

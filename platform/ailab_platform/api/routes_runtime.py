@@ -85,6 +85,7 @@ def put_checkpoint(run_id: str, body: CheckpointIn, x_run_attempt: str | None = 
     raw = json.dumps(body.state, ensure_ascii=False).encode()
     if len(raw) > settings.checkpoint_max_bytes or body.state.get("runtime_version") != 1:
         raise HTTPException(413, "checkpoint exceeds limit or unsupported version")
+    compressed = gzip.compress(raw)
     step = body.expected_step + 1
     key = f"checkpoints/{run_id}/{step}-{uuid4().hex}.json.gz"
     storage = get_storage()
@@ -114,7 +115,7 @@ def put_checkpoint(run_id: str, body: CheckpointIn, x_run_attempt: str | None = 
                 raise HTTPException(422, "invalid run summary frame") from exc
         # Register the immutable object first. Failed transactions leave a bounded
         # orphan, collected after the grace period; never overwrite a winning CAS.
-        storage.put_bytes(key, gzip.compress(raw), "application/gzip")
+        storage.put_bytes(key, compressed, "application/gzip")
         db.add(
             RunCheckpoint(
                 run_id=run_id,

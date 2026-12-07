@@ -39,20 +39,28 @@ def restored_state(checkpoint):
     return state
 
 
-def checkpoint_state(state, image_files):
+def checkpoint_state(state, image_files, image_refs=None):
     """Persist authorized immutable file references instead of copying base64 images at every step."""
 
     def image_reference(part):
         url = part["image_url"]["url"]
+        detail = part["image_url"].get("detail")
+        file_meta = image_files[url]
+        cached = image_refs.get(url) if image_refs is not None else None
+        if cached is not None and cached.get("file") == file_meta and cached.get("detail") == detail:
+            return cached
         header, data = url.split(",", 1)
         digest = hashlib.sha256(base64.b64decode(data, validate=True)).hexdigest()
-        return {
+        ref = {
             "type": "ailab_image",
-            "file": image_files[url],
+            "file": file_meta,
             "sha256": digest,
             "header": header,
-            "detail": part["image_url"].get("detail"),
+            "detail": detail,
         }
+        if image_refs is not None:
+            image_refs[url] = ref
+        return ref
 
     messages = []
     for message in state["messages"]:

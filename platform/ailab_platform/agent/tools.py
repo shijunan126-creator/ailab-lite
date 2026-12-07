@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -644,8 +645,8 @@ WORKSPACE_OCR = {
 }
 
 
-def tools_for_turn() -> list[dict]:
-    """Work: the sandbox tools plus the shared readers. Chat's document readers stay out."""
+@lru_cache(maxsize=8)
+def _work_catalog_template(images_enabled: bool, web_enabled: bool) -> tuple[dict, ...]:
     catalog = [
         RUN_JS,
         MEMORY,
@@ -660,8 +661,8 @@ def tools_for_turn() -> list[dict]:
         LOAD_SKILL,
         UI_COMPONENTS,
         net_tools.SAVE_SKILL,
-        *([SEARCH_IMAGES] if images.enabled() else []),
-        *([*WEB_TOOLS, *net_tools.TOOLS] if web.enabled() else []),
+        *([SEARCH_IMAGES] if images_enabled else []),
+        *([*WEB_TOOLS, *net_tools.TOOLS] if web_enabled else []),
         subtasks.TOOL,
         WORKSPACE_OCR,
     ]
@@ -669,7 +670,30 @@ def tools_for_turn() -> list[dict]:
     for tool in catalog:
         if tool["function"]["name"] == "copy_library_file":
             tool["function"]["description"] = "把资料库文件原件复制到/workspace/inputs/（只读）；path可省略，默认使用原文件名"
-    return catalog
+    return tuple(catalog)
+
+
+@lru_cache(maxsize=4)
+def _chat_catalog_template(web_enabled: bool) -> tuple[dict, ...]:
+    catalog = [
+        RUN_JS,
+        MEMORY,
+        RECALL,
+        SCHEDULE,
+        CURRENT_TIME,
+        *LIBRARY_TOOLS,
+        LOAD_SKILL,
+        UI_COMPONENTS,
+        *(WEB_TOOLS if web_enabled else []),
+        net_tools.SAVE_SKILL,
+        *DOCUMENT_TOOLS,
+    ]
+    return tuple(_current_recall(catalog, "read_document"))
+
+
+def tools_for_turn() -> list[dict]:
+    """Work: the sandbox tools plus the shared readers. Chat's document readers stay out."""
+    return list(_work_catalog_template(images.enabled(), web.enabled()))
 
 
 def _current_recall(catalog, reader):
@@ -686,20 +710,7 @@ def _current_recall(catalog, reader):
 
 def tools_for_chat() -> list[dict]:
     """Chat mode starts no sandbox: the read-only web tools, and saving a skill written as text."""
-    catalog = [
-        RUN_JS,
-        MEMORY,
-        RECALL,
-        SCHEDULE,
-        CURRENT_TIME,
-        *LIBRARY_TOOLS,
-        LOAD_SKILL,
-        UI_COMPONENTS,
-        *(WEB_TOOLS if web.enabled() else []),
-        net_tools.SAVE_SKILL,
-        *DOCUMENT_TOOLS,
-    ]
-    return _current_recall(catalog, "read_document")
+    return list(_chat_catalog_template(web.enabled()))
 
 
 class ToolContext:

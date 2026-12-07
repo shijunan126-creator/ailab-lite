@@ -23,6 +23,7 @@ log = logging.getLogger("ailab.llm")
 USER_AGENT = "ailab-lite/1.0"
 # Calls with neither a conversation nor a user (none today) still need a stable session value.
 _PROCESS_SESSION = uuid4().hex
+_LLM_LIMITS = httpx.Limits(max_connections=64, max_keepalive_connections=32, keepalive_expiry=30.0)
 
 
 def _session_id(raw: str) -> str:
@@ -56,6 +57,25 @@ class ModelTransport(LLMClient):
         self.reasoning = reasoning
         self.think_tag = think_tag
         self.think_prefilled = think_prefilled
+        self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
+
+    def _http_client(self) -> httpx.AsyncClient:
+        """Reuse one AsyncClient per event loop so multi-step runs share TCP/TLS connections."""
+        running = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not running:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(settings.llm_idle_timeout_seconds, connect=5),
+                limits=_LLM_LIMITS,
+                transport=self._transport,
+            )
+            self._client_loop = running
+        return self._client
+
+    async def aclose(self) -> None:
+        client, self._client, self._client_loop = self._client, None, None
+        if client is not None and not client.is_closed:
+            await client.aclose()
 
     def _splitter(self, payload: dict) -> ThinkSplitter | None:
         """A fresh <think> splitter for one response, for models whose upstream leaves thinking in the text. A request that
@@ -85,12 +105,15 @@ class ModelTransport(LLMClient):
         for attempt in range(attempts):
             last = attempt == attempts - 1
             try:
-                async with httpx.AsyncClient(
-                    timeout=httpx.Timeout(settings.llm_idle_timeout_seconds, connect=5), transport=self._transport
-                ) as client:
-                    if call is not None:
-                        call.reached_model = True
-                    resp = await client.post(f"{self.base_url}/chat/completions", json=payload, headers=headers)
+                client = self._http_client()
+                if call is not None:
+                    call.reached_model = True
+                resp = await client.post(
+                    f"{self.base_url}/chat/completions",
+                    json=payload,
+                    headers=headers,
+                    timeout=httpx.Timeout(settings.llm_idle_timeout_seconds, connect=5),
+                )
             except httpx.TransportError as exc:  # timeouts, connection resets, DNS
                 if isinstance(exc, httpx.TimeoutException):
                     from .model_pressure import record
@@ -191,15 +214,17 @@ class ModelTransport(LLMClient):
             last = attempt == attempts - 1
             state = _StreamState(self._splitter(payload))
             try:
-                async with (
-                    asyncio.timeout(settings.ttft_timeout_seconds) as first_output,
-                    httpx.AsyncClient(
-                        timeout=httpx.Timeout(settings.llm_idle_timeout_seconds, connect=5), transport=self._transport
-                    ) as client,
-                ):
+                client = self._http_client()
+                async with asyncio.timeout(settings.ttft_timeout_seconds) as first_output:
                     if call is not None:
                         call.reached_model = True
-                    async with client.stream("POST", f"{self.base_url}/chat/completions", json=payload, headers=headers) as resp:
+                    async with client.stream(
+                        "POST",
+                        f"{self.base_url}/chat/completions",
+                        json=payload,
+                        headers=headers,
+                        timeout=httpx.Timeout(settings.llm_idle_timeout_seconds, connect=5),
+                    ) as resp:
                         if resp.status_code < 400:
                             async for line in resp.aiter_lines():
                                 if not line.startswith("data:") or line[5:].strip() == "":

@@ -15,11 +15,16 @@ def identity(value):
 
 
 def compatible(state, model, tools):
+    fingerprint = (
+        state["tool_catalog_fingerprint"]
+        if tools is state.get("tool_catalog_v1") and isinstance(state.get("tool_catalog_fingerprint"), str)
+        else tool_catalog_fingerprint(tools)
+    )
     return {
         "model": model,
         "epoch": state.get("context_epoch", 0),
         "abi": state.get("context_abi_version", CONTEXT_ABI_VERSION),
-        "tools": tool_catalog_fingerprint(tools),
+        "tools": fingerprint,
     }
 
 
