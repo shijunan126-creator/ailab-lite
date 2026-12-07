@@ -231,7 +231,7 @@ class LibraryRenderer:
         source_gone = False
         first_asset = None
 
-        def publish_page(name, page_count, local, digest=None, sheet_pages=None, *, stored=False):
+        def publish_page(name, page_count, local, digest=None, sheet_pages=None, *, stored=False, pdf_asset=None, pages_text=None):
             if digest is None:
                 with local.open("rb") as stream:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -239,10 +239,15 @@ class LibraryRenderer:
             if not stored:
                 self.storage.put_file(key, local, "image/png")
             asset = {"key": key, "content_type": "image/png", "sha256": digest}
+            extra = {}
+            if sheet_pages:
+                extra["sheet_pages"] = sheet_pages
+            if pdf_asset:
+                extra["pdf_asset"] = pdf_asset
+            if pages_text:
+                extra["pages_text"] = pages_text
             try:
-                self.manager.platform.publish_preview_page(
-                    file_id, job_id, name, page_count, asset, **({"sheet_pages": sheet_pages} if sheet_pages else {})
-                )
+                self.manager.platform.publish_preview_page(file_id, job_id, name, page_count, asset, **extra)
             except Exception:
                 # Publication can commit before its response is lost. The
                 # accounted writer asks the API which grants remain deletable;
@@ -295,29 +300,43 @@ class LibraryRenderer:
                     value = (first_manifest.get("phases") or {}).get(key)
                     if type(value) in (int, float) and 0 <= value <= 120:
                         phases["first_" + key] = value
+                pdf_asset = None
+                texts = self._validated_page_text(first_manifest.get("pages_text")) if save_pdf else []
+                if save_pdf:
+                    if first_manifest.get("pdf_cache") != "document.pdf":
+                        raise LeaseError("render_pdf_cache_missing")
+                    source = "/workspace/.ailab/first/document.pdf"
+                    pdf_started = time.monotonic()
+                    # Download the converted PDF once, hash once, and populate both the shared cache and this preview.
+                    with self.manager.transfer_file() as pdf_local:
+                        self.manager._download(self.manager.get(handle), source, pdf_local, 32 * 1024 * 1024)
+                        with pdf_local.open("rb") as stream:
+                            pdf_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                        if cache_key and not cached_pdf:
+                            self.storage.put_file(cache_key, pdf_local, "application/pdf")
+                        pdf_key = f"derived/{file_id}/preview/{job_id}/document.pdf"
+                        self.storage.put_file(pdf_key, pdf_local, "application/pdf")
+                    pdf_asset = {"key": pdf_key, "content_type": "application/pdf", "sha256": pdf_digest}
+                    phases["pdf_export_seconds"] = time.monotonic() - pdf_started
+                interactive_preview = meta.get("ocr_render_job_id") != job_id
                 with self.manager.transfer_file() as local:
                     self.manager._download(
                         self.manager.get(handle), f"/workspace/.ailab/first/{names[0]}", local, settings.max_sandbox_read_bytes
                     )
                     first = publish_page(
-                        names[0], count, local, sheet_pages=sheet_starts(first_manifest.get("sheet_pages"), count) if spreadsheet else None
+                        names[0],
+                        count,
+                        local,
+                        sheet_pages=sheet_starts(first_manifest.get("sheet_pages"), count) if spreadsheet else None,
+                        pdf_asset=pdf_asset if interactive_preview else None,
+                        pages_text=texts if interactive_preview and texts else None,
                     )
                 first_asset = (names[0], first)
                 phases["first_publish_seconds"] = time.monotonic() - first_started
-                if save_pdf:
-                    if first_manifest.get("pdf_cache") != "document.pdf":
-                        raise LeaseError("render_pdf_cache_missing")
-                    source = "/workspace/.ailab/first/document.pdf"
                 page_numbers = selected if selected else list(range(1, min(count, 40) + 1))
                 pending_pages = [page for page in page_numbers if page != first_page]
-                assets = {first_asset[0]: first_asset[1]}
+                assets = {first_asset[0]: first_asset[1], **({"document.pdf": pdf_asset} if pdf_asset else {})}
                 names_by_page = {first_page: first_asset[0]}
-                if cache_key and not cached_pdf:
-                    cache_started = time.monotonic()
-                    with self.manager.transfer_file() as cached_local:
-                        self.manager._download(self.manager.get(handle), source, cached_local, 32 * 1024 * 1024)
-                        self.storage.put_file(cache_key, cached_local, "application/pdf")
-                    phases["pdf_export_seconds"] = time.monotonic() - cache_started
                 if pending_pages:
                     current = self.manager.platform.get_file(file_id, job="preview", preview_job=job_id)
                     if current.get("render_owner_id") != owner:
@@ -410,24 +429,10 @@ class LibraryRenderer:
                         self.storage.put_file(key, local, "image/jpeg")
                     assets["template-thumbnail.jpg"] = {"key": key, "content_type": "image/jpeg", "sha256": digest}
                     phases["thumbnail_seconds"] = time.monotonic() - thumb_started
-                if save_pdf:
-                    # This path publishes pages as it rasterizes them; the printed PDF has to travel
-                    # with them, or the viewer falls back to images instead of opening the document.
-                    with self.manager.transfer_file() as local:
-                        self.manager._download(
-                            self.manager.get(handle),
-                            "/workspace/.ailab/first/document.pdf",
-                            local,
-                            settings.max_sandbox_read_bytes,
-                        )
-                        with local.open("rb") as stream:
-                            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                        key = f"derived/{file_id}/preview/{job_id}/document.pdf"
-                        self.storage.put_file(key, local, "application/pdf")
-                    assets["document.pdf"] = {"key": key, "content_type": "application/pdf", "sha256": digest}
                 generation = self.manager.get(handle)["render_generation"]
                 returned = True
-                texts = self._page_text(lease_id, "/workspace/.ailab/first/document.pdf" if save_pdf else "")
+                if save_pdf and not texts:
+                    texts = self._page_text(lease_id, "/workspace/.ailab/first/document.pdf")
                 return {
                     "preview": {
                         "status": "ready",
@@ -498,7 +503,9 @@ class LibraryRenderer:
                 # The viewer keeps PDF.js (text layer, zoom, search) by opening this instead of the
                 # page images; the images stay as the fallback when a client cannot fetch the PDF.
                 preview["pdf"] = pdf_name
-                texts = self._page_text(lease_id, "/workspace/.ailab/preview/document.pdf")
+                texts = self._validated_page_text(manifest.get("pages_text")) or self._page_text(
+                    lease_id, "/workspace/.ailab/preview/document.pdf"
+                )
                 if texts:
                     preview["pages_text"] = texts
             assets = {}
@@ -532,6 +539,13 @@ class LibraryRenderer:
             phases["release_seconds"] = time.monotonic() - release_started
             phases["total_seconds"] = time.monotonic() - started
             log.info("library render lease_source=%s phases=%s", lease_source, {k: round(v, 3) for k, v in phases.items()})
+
+    @staticmethod
+    def _validated_page_text(raw: object) -> list[str]:
+        if not isinstance(raw, list):
+            return []
+        pages = [item.strip()[:1500] for item in raw[:40] if isinstance(item, str)]
+        return pages if len(pages) == len(raw[:40]) and any(pages) else []
 
     def _page_text(self, lease_id: str, pdf: str) -> list[str]:
         """The text of each printed page of the PDF the sandbox just produced.

@@ -241,7 +241,7 @@ def pages(src: Path, out: Path, selected: list[int] | None = None, *, save_pdf: 
         raster_seconds = time.monotonic() - raster_started
         if save_pdf and pdf.stat().st_size <= 32 * 1024 * 1024:
             shutil.copyfile(pdf, out / "document.pdf")
-        texts = page_text(pdf, count)
+        texts = page_text(pdf, count) if save_pdf else []
     names = sorted((p.name for p in out.glob("p-*.png" if png else "p-*.jpg")), key=lambda n: int(n[2:-4]))
     if selected:
         order = {page: index for index, page in enumerate(selected)}

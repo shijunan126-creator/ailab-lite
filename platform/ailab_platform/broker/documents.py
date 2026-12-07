@@ -173,6 +173,8 @@ class DocumentReader:
         stopped = threading.Event()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="document-parser") as executor:
             task = executor.submit(contextvars.copy_context().run, self.manager.exec, handle.lease_id, command, timeout)
+            # Wake the ownership-check sleep as soon as exec finishes instead of waiting out the 1 s tick.
+            task.add_done_callback(lambda _: stopped.set())
             deadline = time.monotonic() + timeout
             try:
                 with PlatformClient(service="broker") as client:
