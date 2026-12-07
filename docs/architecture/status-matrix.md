@@ -84,7 +84,7 @@
 | 会话树、分叉、重试与历史版本 | 已实现 | `platform/portal/components/chat`、`platform/portal/lib/draft-tree.ts`、`platform/portal/lib/conversation-pages.ts` | [ADR 0041](adr/0041-fork-reuses-checkpoint.md) |
 | GenUI 渲染、控件状态与 HtmlArtifact | 已实现 | `platform/portal/components/genui`、`platform/portal/lib/answer-parts.ts` | [ADR 0028](adr/0028-generative-ui-openui.md)、[ADR 0029](adr/0029-genui-registry-v2.md) |
 | 样式 token、图标门面与 CSP | 已实现 | `platform/portal/styles/tokens.css`、`platform/portal/app/globals.css`、`platform/portal/components/icons.tsx`、`platform/portal/proxy.ts` | [portal](../modules/portal.md) |
-| 原生文档查看器与预览 | 已实现 | `platform/portal/app/frame/[kind]`、`platform/portal/office/host.ts`、`platform/portal/components/preview` | [ADR 0027](adr/0027-portal-ui-stack-and-send-flow.md) |
+| 打印版文档查看器与预览 | 已实现 | `platform/portal/components/preview`、`platform/portal/lib/pdf-{capture,highlight,search,outline}.ts`、`platform/portal/app/frame/[kind]` | [portal](../modules/portal.md)、[ADR 0027](adr/0027-portal-ui-stack-and-send-flow.md) |
 | 文件库、记忆页、技能页、管理与分享 | 已实现 | `platform/portal/components/library`、`platform/portal/components/memory`、`platform/portal/components/skills`、`platform/portal/components/admin` | [portal](../modules/portal.md) |
 | 移动端布局与触控交互 | 已实现 | `platform/portal/components/app-shell.tsx`、`platform/portal/lib/use-touch-reveal.ts` | [portal](../modules/portal.md) |
 | E2E 钩子与脚本化 Agent | 已实现 | `platform/e2e/conftest.py`、`platform/e2e/scripted_agent.py` | [testing](../modules/testing.md) |

@@ -32,14 +32,14 @@ const LIBRARY: FileSource = { preview: (id) => `/v1/files/${id}/preview`, asset:
 export const FileSourceContext = createContext<FileSource>(LIBRARY);
 
 /** The preview of one file: what the list already knows when it is ready, else asked for (which starts a render) and polled. */
-function usePreview(file: FileItem): FilePreview | null {
+function usePreview(file: FileItem, enabled = true): FilePreview | null {
   const known = file.preview?.status === "ready" ? file.preview : null;
   const canPreview = file.status === "ready" || (file.status === "pending" && file.meta?.scan?.verdict === "clean");
   const [preview, setPreview] = useState<FilePreview | null>(known);
   const source = useContext(FileSourceContext);
   useEffect(() => {
     setPreview(known);
-    if (known || !canPreview) return;
+    if (!enabled || known || !canPreview) return;
     let stale = false;
     let timer: ReturnType<typeof setTimeout>;
     let wait = POLL_FIRST_MS;
@@ -59,7 +59,7 @@ function usePreview(file: FileItem): FilePreview | null {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id, file.status, canPreview]);
+  }, [file.id, file.status, canPreview, enabled]);
   return preview;
 }
 
@@ -203,7 +203,14 @@ export function PagedPreview({
   onAsk?: (question: string, ref: DocRef, label: string) => Promise<void>;
 }) {
   const source = useContext(FileSourceContext);
-  const preview = usePreview(file);
+  // A PDF already is the printed document: PDF.js opens the file itself, so it keeps the text layer, search and
+  // zoom the browser viewer had instead of the page images the renderer makes of the other formats.
+  // Skip requesting a server preview when the browser will open the PDF directly.
+  const directPdf =
+    /\.pdf$/i.test(file.filename) && file.download_url && file.size <= MAX_PRINTED_PDF
+      ? downloadUrl(file.download_url)
+      : "";
+  const preview = usePreview(file, !directPdf);
   const [selection, setSelection] = useState<PdfSelection | null>(null);
   const version = useRef<string | null>(null);
 
@@ -218,14 +225,7 @@ export function PagedPreview({
   const label = (picked: PdfSelection) => `${file.filename} · ${picked.at}`;
   const canPreview = file.status === "ready" || (file.status === "pending" && file.meta?.scan?.verdict === "clean");
   if (!canPreview) return <Unavailable file={file} />;
-  // A PDF already is the printed document: PDF.js opens the file itself, so it keeps the text layer, search and
-  // zoom the browser viewer had instead of the page images the renderer makes of the other formats.
-  const printed =
-    /\.pdf$/i.test(file.filename) && file.download_url && file.size <= MAX_PRINTED_PDF
-      ? downloadUrl(file.download_url)
-      : preview?.pdf
-        ? source.asset(file.id, preview.pdf)
-        : "";
+  const printed = directPdf || (preview?.pdf ? source.asset(file.id, preview.pdf) : "");
   if (printed) {
     return (
       <PdfDocument

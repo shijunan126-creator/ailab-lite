@@ -33,14 +33,14 @@ Portal 是浏览器里的界面与同源入口：负责页面、发送队列、S
 | GenUI 组件目录 | `platform/portal/components/genui/catalog/schema.ts` |
 | GenUI 渲染适配 | `platform/portal/components/genui/index.tsx::GenUIBlock`、`platform/portal/components/genui/openui/block.tsx` |
 | GenUI 契约生成 | `platform/portal/scripts/genui-prompt.ts` |
-| 服务端渲染的文档查看器 | `platform/portal/components/preview/office-view.tsx::OfficeView` |
+| 服务端渲染的文档查看器 | `platform/portal/components/preview/pdf-document.tsx::PdfDocument`；截图、标注、查找、目录分别在 `platform/portal/lib/pdf-{capture,highlight,search,outline}.ts` |
 | 查看器 iframe 与 CSP | `platform/portal/components/sandbox-frame.tsx::SandboxFrame`、`platform/portal/lib/frame.ts::framePolicy` |
 | 设计 token | `platform/portal/styles/tokens.css` |
 | 级联层次 | `platform/portal/app/globals.css` |
 
 目录职责：
 
-- `app/`：路由处理器与页面。`app/(app)/` 下的页面共享 `AppShell`；`app/api/` 是浏览器唯一可达的 API 入口；`app/frame/[kind]` 是不透明源文档框架；`app/office-viewer/` 与 `app/pdfjs/` 是带版本号的静态资源路由。
+- `app/`：路由处理器与页面。`app/(app)/` 下的页面共享 `AppShell`；`app/api/` 是浏览器唯一可达的 API 入口；`app/frame/[kind]` 是不透明源文档框架；`app/pdfjs/` 是带版本号的 PDF.js 资源路由。
 - `components/`：`chat/` 是会话主体，`genui/` 是生成界面，`preview/` 是文件与文档查看器，`library/` 是资料库组件，`admin/` 是管理页；其余是跨页共享控件。
 - `lib/`：浏览器请求、状态、流、上传、查看器协议和纯函数。服务端专用代码在 `lib/server.ts`，不得被客户端组件导入。
 - `styles/`：`tokens.css` 只放语义 token；`base.css` 是元素与通用控件；`shell.css`、`chat.css`、`library.css`、`pages.css` 是分屏样式；`app.css` 和 `genui.css` 是后加载的重建样式。`app/globals.css` 先声明 `theme < base < components < utilities`，再按 `base`、`shell`、`chat`、`library`、`pages`、`app`、`genui` 的顺序导入组件层样式。
@@ -55,7 +55,7 @@ Portal 是浏览器里的界面与同源入口：负责页面、发送队列、S
 | `/runs/[id]`、`/schedules`、`/skills`、`/memory`、`/account`、`/admin` | Run 详情与各管理/设置页 |
 | `/login`、`/register` | 独立于 `AppShell` 的登录注册页 |
 | `/api/auth/*`、`/api/v1/*` | 会话建立/清除与同源 API 代理 |
-| `/frame/[kind]`、`/office-viewer/*`、`/pdfjs/*` | 文档框架外壳与版本化查看器资源 |
+| `/frame/[kind]`、`/pdfjs/*` | 文档框架外壳与版本化 PDF.js 资源 |
 
 ## 关键流程
 
@@ -72,13 +72,13 @@ Portal 是浏览器里的界面与同源入口：负责页面、发送队列、S
 
 ### 一次预览与查看
 
-1. 文件或交付件先由 `FilePreviewBody` 判断格式与状态；可原生打开的 Word、Excel、PowerPoint、PDF 走 `OfficeView`，其余走 `PagedPreview`。
-2. `OfficeView` 先请求文档索引与精确版本；可原生显示时，它把查看器 bundle、样式、文档字节和主题通过 `postMessage` 交给 `app/frame/office`，查看器只在该不透明源框架中运行。
-3. 原生查看器不可用、超过 `MAX_NATIVE_BYTES`、索引失败或渲染失败时，回退到服务端分页预览：页图用 `DocumentPages`，表格用 `Sheets`，文本或图片用对应视图。
-4. Work 预览返回单独的 PDF 时用 `PdfDocument`（`react-pdf`）；它从 `app/pdfjs` 取 CMaps、标准字体、Wasm 与 ICC，路径带 PDF.js 版本，可长期缓存。
+1. 文件或交付件都交给 `FilePreviewBody` → `PagedPreview`：预览只有一种渲染器，即服务端渲染出来的打印版，不再有第二套浏览器内查看器。
+2. PDF 自己就是打印版：`PagedPreview` 用文件的 content URL 直接交给 `PdfDocument`（`react-pdf`），文本层、选中、查找、缩放和截图都在这一层；文件超过 `MAX_PRINTED_PDF`（64 MiB）才退回页图。
+3. Word、Excel、PowerPoint 用渲染产物里的 `document.pdf`；没有打印版时退回渲染产物自己的页图（`DocumentPages`）或表格 `Sheets`，文本与图片走各自视图。
+4. `PdfDocument` 从 `app/pdfjs` 取 CMaps、标准字体、Wasm 与 ICC，路径带 PDF.js 版本，可长期缓存。
 5. 侧栏 `PreviewPane` 为每个文件保留独立标签；来源与网页阅读器各占一类标签。网页阅读器走 API 的同源渲染代理，不使用 Portal 的 CSP 框架。
-6. `platform/portal/app/frame/[kind]/route.ts::GET` 只提供四类框架外壳与各自 CSP；文档内容仍由 `SandboxFrame` 在握手后用 `postMessage` 送入，因此生成页、交付 HTML 和 Office 查看器不会继承 Portal 页面的策略。
-7. `platform/portal/office/build.mjs` 从 `vendor/office-suite/upstream/office-runtime` 打包查看器，`platform/portal/app/office-viewer/[version]/[...path]/route.ts::GET` 按 `manifest.json` 的版本提供不改写的资源；`platform/portal/app/pdfjs/[version]/[kind]/[name]/route.ts::GET` 只服务 Portal 自己的 `react-pdf` 预览。
+6. `platform/portal/app/frame/[kind]/route.ts::GET` 只提供三类框架外壳（交付文档、GenUI 生成页、GenUI 运行页）与各自 CSP；文档内容仍由 `SandboxFrame` 在握手后用 `postMessage` 送入，因此生成页与交付 HTML 不会继承 Portal 页面的策略。
+7. 打印版承担模型看得见的能力：`platform/portal/lib/use-view-report.ts` 上报阅读位置并在同一个 view id 下注册截图，`platform/portal/lib/pdf-capture.ts` 从页面 canvas 取 PNG，`platform/portal/lib/pdf-highlight.ts` 标注引用原话与查找命中，`platform/portal/lib/pdf-search.ts` 逐页查找，`platform/portal/lib/pdf-outline.ts` 解析书签。
 8. `platform/viewer-runtime/package.json` 固定的是服务端 `viewer-reader.ts` 的 Node 依赖，随 API 镜像构建；浏览器不加载它，Chat/Work 的文档索引仍由 [文件](files.md) 与 [沙箱](sandbox.md) 负责。
 
 ### GenUI 从目录到回答
@@ -150,13 +150,12 @@ Portal 的 CSP、样式层级、E2E 钩子、流式合批、发送队列、GenUI
 |---|---|---|
 | `AILAB_API_BASE` | Portal 服务端访问 Platform API 的地址；只给路由处理器与 proxy，不能暴露到浏览器 | `http://127.0.0.1:8080` |
 | `AILAB_STANDALONE` | 为 `1` 时 Next 输出 standalone，供镜像运行 | 未设置 |
-| `OFFICE_RUNTIME_SRC` | `office/build.mjs` 读取的上游查看器 UI 源码目录 | `vendor/office-suite/upstream/office-runtime` |
 
 平台服务自身的完整配置见 `platform/ailab_platform/config.py`；GenUI 的总开关与块上限由 API 的 `AILAB_GENUI_*` 决定，Portal 只按 `/v1/auth/me` 的 features 与契约渲染。
 
 ## 相关决策
 
-- [ADR 0027 Portal 前端栈、流式管线与非阻塞发送](../architecture/adr/0027-portal-ui-stack-and-send-flow.md)：确定 Next/React、Tailwind 层级、CSP、zustand 发送队列、SSE 合批和侧栏原生查看器。
+- [ADR 0027 Portal 前端栈、流式管线与非阻塞发送](../architecture/adr/0027-portal-ui-stack-and-send-flow.md)：确定 Next/React、Tailwind 层级、CSP、zustand 发送队列与 SSE 合批，并记录侧栏原生查看器已移除并统一为打印版预览。
 - [ADR 0028 回答内 Generative UI](../architecture/adr/0028-generative-ui-openui.md)：确定 `openui` 围栏、OpenUI 渲染、控件状态、`HtmlArtifact` 沙箱与复制/打印降级。
 - [ADR 0029 GenUI 组件目录 v2 与按需披露](../architecture/adr/0029-genui-registry-v2.md)：确定组件目录、派生量由组件计算、索引/指南按需读取和目录版本规则。
 - [ADR 0023 平台文件读取执行边界与并发](../architecture/adr/0023-system-document-reader-and-concurrent-capabilities.md)：说明浏览器查看器背后的系统读取边界。

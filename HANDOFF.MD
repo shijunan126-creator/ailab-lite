@@ -235,15 +235,16 @@
 - **`getPromiseState()` 返回 settled 状态时必须 dispose `value`/`error` 句柄**。在循环条件里直接读 `.type` 会丢掉 rejected/fulfilled 结果，`JS_FreeRuntime` 随后断言；`import()` 和同步 rejected promise 都走这条路径。内存错误或 runtime 清理失败后丢弃 engine，不能复用损坏的 Wasm 实例。代码：`platform/portal/lib/js/engine.ts::run`；测试：`platform/portal/tests/js-engine.test.ts`。
 
 ### 预览与查看器
-- **Office 静态资源的压缩由 Next HTTP 服务处理**。App Router 会剥离响应的 `Content-Encoding`，直接返回预压缩数据会让浏览器收到乱码。涉及资源响应格式的变更要换 immutable URL，并用生产构建验证。代码：`platform/portal/app/office-viewer/[version]/[...path]/route.ts::GET`。
-- **预览外壳是唯一标题栏**。侧栏标签栏和全屏查看器顶栏已经命名文件并放操作；文档控件经 `DocTools` 插槽 portal 进去，不要在预览内部再画一行工具栏，上游 docbar 由 `office/build.mjs` 的补丁去掉。代码：`platform/portal/components/preview/doc-tools.tsx::DocTools`、`platform/portal/office/build.mjs`。
-- **预览 iframe 用 `aria-label` 命名，不用 `title`**。Chromium 会把 `title` 当悬停提示盖在整页文档上；E2E 用 `iframe.office-frame[aria-label=…]` 定位。代码：`platform/portal/components/preview/office-view.tsx::OfficeView`、`platform/e2e/test_office_native.py`。
-- **派生 preview 的 revision 不是原生文档内容身份**。用它作 iframe 的 React key 会在同字节渲染结果迟到时打断 capture；按来源稳定挂载，revision 触发可取消的索引复核，只有内容 hash 变化才换 frame。代码：`platform/portal/components/preview/office-view.tsx::useDocumentIndex`。
+- **预览外壳是唯一标题栏**。侧栏标签栏和全屏查看器顶栏已经命名文件并放操作；文档控件经 `DocTools` 插槽 portal 进去，不要在预览内部再画一行工具栏。代码：`platform/portal/components/preview/doc-tools.tsx::DocTools`。
+- **PDF 自己就是打印版**。`PagedPreview` 对 PDF 直接用文件 content URL 交给 `PdfDocument`，不要退回渲染产物的页图：页图没有文本层，选中、查找、截图会一起失效。超过 `MAX_PRINTED_PDF`（64 MiB）才退回页图。代码：`platform/portal/components/preview/file-viewer.tsx::PagedPreview`；测试：`platform/portal/tests/pdf-direct-preview.test.tsx`。
+- **工作区 PDF 读工作区自己的 content URL**。渲染产物对 PDF 只给页图，所以 `PdfPane` 在 `preview.pdf` 缺失时按 run + path 取 `/v1/runs/{id}/workspace/content`，且只有运行中的 run 可读。代码：`platform/portal/components/chat/preview-pane.tsx::PdfPane`。
+- **截图回传 PNG 字节，不是 data URL**。API 用严格 base64 解码并校验 PNG 头，带 `data:image/png;base64,` 前缀会被判 422。代码：`platform/portal/lib/pdf-capture.ts::capturePdfPage`；测试：`platform/portal/tests/pdf-capture.test.tsx`。
+- **视图上报的版本必须是文件自己的版本**。库文件用 `sha256`，工作区文件用渲染产物里的 `source_version`；用渲染序号会被 API 判 409，版本未知时干脆不上报。代码：`platform/portal/lib/use-view-report.ts::useViewReport`；测试：`platform/portal/tests/view-report.test.tsx`。
+- **引用标注与查找命中走 `CSS.highlights`**。页面文本层是异步画的，命中要重试几帧；不支持该 API 的浏览器只跳页、不标注。代码：`platform/portal/lib/pdf-highlight.ts`、`platform/portal/lib/pdf-search.ts`。
 - **`pdfjs-dist` 必须与 `react-pdf` 锁定的版本完全一致**。两个版本不一致时 PDF.js 拒绝打开所有 PDF；顶层 `pdfjs-dist` 写成精确版本并随 `react-pdf` 一起升级。代码：`platform/portal/package.json`、`platform/portal/tests/pdf-worker-version.test.mjs`。
 - **PDF 预览保留内联加载与错误提示**。`react-pdf` 11 默认 Suspense + Error Boundary，预览组件用 `suspense={false}`；CMap、标准字体、Wasm 和 ICC 由 `app/pdfjs` 从已安装的 `pdfjs-dist` 提供。代码：`platform/portal/components/preview/pdf-document.tsx::PdfDocument`、`platform/portal/next.config.mjs`。
-- **Next 查看器资产根依赖 `process.cwd()`**。启动 Next 时 cwd 必须是 `platform/portal`，`next start` 指定目录不会改变这个路径；依赖目录符号链接跨 Turbopack 根也会被拒。代码：`platform/portal/app/office-viewer/[version]/[...path]/route.ts`。
+- **Next 查看器资产根依赖 `process.cwd()`**。启动 Next 时 cwd 必须是 `platform/portal`，`next start` 指定目录不会改变这个路径；依赖目录符号链接跨 Turbopack 根也会被拒。代码：`platform/portal/app/pdfjs/[version]/[kind]/[name]/route.ts`。
 - **网页预览按 URL 保留独立标签**。不要只用一个 `paneReader` 覆盖；最近 4 个文档保留挂载，较早标签保留但内容按需重载，不要无限保留第三方 iframe。代码：`platform/portal/components/chat/preview-pane.tsx::PreviewPane`。
-- **frame ready 只证明握手完成**。加载、准备和渲染器捕获的终态错误必须显式桥接给宿主；全局 error 监听收不到被 `setFailure` 吞掉的异常，索引 unsupported 的用例不能证明握手后失败也会回退。代码：`platform/portal/components/preview/office-view.tsx::OfficeView`。
 
 ### 列表分页
 - **扫描轮询只更新本次请求的文件 ID**。加载下一页时，新出现的待扫描文件可能不在早先请求的结果里，不能把它们当成已删除。代码：`platform/portal/components/library/use-library.ts::useLibrary`。
