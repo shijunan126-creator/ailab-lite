@@ -7,7 +7,7 @@ from pathlib import Path, PurePath
 from ..config import settings
 from ..domain.admission import LeasePrincipal
 from .render import LibraryRenderer
-from .service import LeaseError
+from .service import LeaseError, _tool_bytes
 
 KINDS = {".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".xlsx": "xlsx"}
 
@@ -62,13 +62,12 @@ class DocumentReader:
             injection_started = time.monotonic()
             self.manager.inject_file(lease, file_id, source, job="document", preview_job=job_id, max_bytes=settings.max_parse_bytes)
             script = Path(__file__).resolve().parents[1] / "sandbox_tools" / "office_exec.py"
-            self.manager.put_input(lease, "/workspace/.ailab/office_exec.py", script.read_bytes())
+            inputs = {"/workspace/.ailab/office_exec.py": _tool_bytes(script)}
             if profile == "scope":
                 import json
 
-                self.manager.put_input(
-                    lease, "/workspace/.ailab/document-request.json", json.dumps((file.get("meta") or {}).get("document_selector")).encode()
-                )
+                inputs["/workspace/.ailab/document-request.json"] = json.dumps((file.get("meta") or {}).get("document_selector")).encode()
+            self.manager.put_inputs(lease, inputs)
             phases["inject_seconds"] = time.monotonic() - injection_started
 
         acquire_started = time.monotonic()
@@ -127,13 +126,12 @@ class DocumentReader:
             transfer_grant = self.manager.platform.reserve_derived(
                 key=key, version=file["sha256"], max_bytes=transfer_limit, kind="transfer", job_id=transfer_job
             )
-            size, digest = self.manager.store_file(
-                self.manager.get(handle.lease_id), "/workspace/.ailab/document.tar", key, "application/x-tar", transfer_limit
-            )
+            active_lease = self.manager.get(handle)
+            size, digest = self.manager.store_file(active_lease, "/workspace/.ailab/document.tar", key, "application/x-tar", transfer_limit)
             if transfer_grant:
                 self.manager.platform.finish_derived(key, transfer_grant["token"])
             phases["export_seconds"] = time.monotonic() - export_started
-            generation = self.manager.get(handle)["render_generation"]
+            generation = active_lease["render_generation"]
             returned = True
             return {
                 "archive_key": key,
@@ -167,9 +165,12 @@ class DocumentReader:
         import concurrent.futures
         import contextvars
         import threading
+        from contextlib import nullcontext
 
         from ..clients import PlatformClient
 
+        check_method = "file_work_owned" if preview else "native_owned"
+        shared = self.manager.platform if hasattr(self.manager.platform, check_method) else None
         stopped = threading.Event()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="document-parser") as executor:
             task = executor.submit(contextvars.copy_context().run, self.manager.exec, handle.lease_id, command, timeout)
@@ -177,7 +178,7 @@ class DocumentReader:
             task.add_done_callback(lambda _: stopped.set())
             deadline = time.monotonic() + timeout
             try:
-                with PlatformClient(service="broker") as client:
+                with nullcontext(shared) if shared is not None else PlatformClient(service="broker") as client:
                     while not task.done():
                         if stopped.wait(min(1, max(0, deadline - time.monotonic()))):
                             break
@@ -207,7 +208,8 @@ class DocumentReader:
                     attempt = attempt_id_var.get()
                     if attempt:
                         try:
-                            with PlatformClient(service="broker") as client:
+                            stopper = self.manager.platform if hasattr(self.manager.platform, "file_work_stopped") else None
+                            with nullcontext(stopper) if stopper is not None else PlatformClient(service="broker") as client:
                                 client.file_work_stopped(operation_id, attempt)
                         except Exception:
                             pass

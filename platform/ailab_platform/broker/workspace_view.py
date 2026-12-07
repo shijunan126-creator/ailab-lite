@@ -14,6 +14,7 @@ from ..contracts.file_preview import sheet_ranges, sheet_starts
 from ..contracts.workspace_view import VIEW_ERRORS
 from ..paths import PathError, normalize_path
 from .render import SCRIPT as RENDER_SCRIPT
+from .service import _tool_bytes
 
 HELPER = Path(__file__).resolve().parents[1] / "sandbox_tools" / "view_workspace_file.py"
 LISTENER = HELPER.with_name("work_view_listener.py")
@@ -86,13 +87,16 @@ def view(manager, lease_id: str, path: str, selected, *, review: bool = False, t
     start = time.monotonic()
     try:
         manager.register_scratch(lease_id, directory, time.time() + 60)
-        manager.put_file(lease_id, helper, HELPER.read_bytes())
-        manager.put_file(lease_id, renderer, RENDER_SCRIPT.read_bytes())
-        manager.put_file(lease_id, f"{directory}/work_view_listener.py", LISTENER.read_bytes())
-        manager.put_file(lease_id, f"{directory}/sandbox_memory.py", HELPER.with_name("sandbox_memory.py").read_bytes())
-        manager.put_file(lease_id, f"{directory}/uno_convert.py", UNO_CLIENT.read_bytes())
+        files = {
+            helper: _tool_bytes(HELPER),
+            renderer: _tool_bytes(RENDER_SCRIPT),
+            f"{directory}/work_view_listener.py": _tool_bytes(LISTENER),
+            f"{directory}/sandbox_memory.py": _tool_bytes(HELPER.with_name("sandbox_memory.py")),
+            f"{directory}/uno_convert.py": _tool_bytes(UNO_CLIENT),
+        }
         if review:
-            manager.put_file(lease_id, f"{directory}/artifact_checks.py", HELPER.with_name("artifact_checks.py").read_bytes())
+            files[f"{directory}/artifact_checks.py"] = _tool_bytes(HELPER.with_name("artifact_checks.py"))
+        manager.put_files(lease_id, files)
         args = " ".join(shlex.quote(s) for s in (helper, "/workspace", path, result_path, json.dumps(selected)))
         if review:
             args += " review"
@@ -169,8 +173,13 @@ def warm(manager, lease_id: str) -> dict:
     script = f"{directory}/work_view_listener.py"
     try:
         manager.register_scratch(lease_id, directory, time.time() + 15)
-        manager.put_file(lease_id, script, LISTENER.read_bytes())
-        manager.put_file(lease_id, f"{directory}/sandbox_memory.py", HELPER.with_name("sandbox_memory.py").read_bytes())
+        manager.put_files(
+            lease_id,
+            {
+                script: _tool_bytes(LISTENER),
+                f"{directory}/sandbox_memory.py": _tool_bytes(HELPER.with_name("sandbox_memory.py")),
+            },
+        )
         result = manager.exec(lease_id, f"timeout -k 2 8s python {script} --ensure {settings.render_work_listener_rss_bytes}", 12)
         return {"ok": result.exit_code == 0}
     finally:

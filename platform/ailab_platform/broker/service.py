@@ -106,6 +106,11 @@ class ArtifactRejected(RuntimeError):
     """The sandbox file cannot be delivered (too large, wrong place)."""
 
 
+@functools.lru_cache(maxsize=32)
+def _tool_bytes(path: Path) -> bytes:
+    return path.read_bytes()
+
+
 def _safe_name(name: str) -> str:
     return (Path(name.replace("\\", "/")).name or "file")[:200]
 
@@ -175,6 +180,9 @@ class LeaseManager:
         capacity: CapacityProvider | None = None,
         start_background: bool = True,
     ) -> None:
+        self._owns_provider = provider is None
+        self._owns_platform = platform is None
+        self._owns_redis = redis_client is None
         self.provider = provider or get_provider()
         self.platform = platform or PlatformClient(service="broker")
         self.storage = storage or get_storage()
@@ -354,6 +362,13 @@ class LeaseManager:
         """
         self._provider_call("put_file", lease["provider_ref"], self._checked(path), data)
 
+    def put_inputs(self, lease: dict, files: dict[str, bytes]) -> None:
+        """Inject multiple trusted platform files in one batched provider call during prepare."""
+        if not files:
+            return
+        checked = {self._checked(path): data for path, data in files.items()}
+        self._provider_call("put_files", lease["provider_ref"], checked)
+
     @contextmanager
     def transfer_file(self):
         # /data is disk-backed in both deployment overlays. /tmp may be tmpfs,
@@ -386,9 +401,10 @@ class LeaseManager:
                 return
             if not re.fullmatch(r"/workspace/\.ailab/(?:ocr|view|viewer|view-warm|preview)-[a-f0-9]{32}", directory):
                 raise LeaseError("invalid_scratch_directory")
-            result = self._provider_call("exec", lease["sandbox_id"], "rm -rf -- " + shlex.quote(directory), 5)
-            if result.exit_code:
-                raise LeaseError("workspace_scratch_cleanup_failed")
+            try:
+                self._provider_call("remove_dir", lease["sandbox_id"], directory)
+            except SandboxError as exc:
+                raise LeaseError("workspace_scratch_cleanup_failed") from exc
             jobs.pop(directory)
             lease["scratch_jobs"] = jobs
             self._save(lease)
@@ -409,9 +425,10 @@ class LeaseManager:
             self._provider_call("put_file_from_path", lease["provider_ref"], self._checked(path), local, max_bytes=limit)
 
     def _download(self, lease: dict, path: str, local: Path, limit: int) -> None:
-        size = self._provider_call("file_size", lease["sandbox_id"], path)
-        if size > limit:
-            raise TransferLimitError(f"file is {size} bytes; the limit is {limit}")
+        if not getattr(self.provider, "checks_size_before_download", False):
+            size = self._provider_call("file_size", lease["sandbox_id"], path)
+            if size > limit:
+                raise TransferLimitError(f"file is {size} bytes; the limit is {limit}")
         self._provider_call("get_file_to_path", lease["sandbox_id"], path, local, max_bytes=limit)
 
     def store_file(self, lease: dict, path: str, key: str, content_type: str, limit: int, *, storage=None) -> tuple[int, str]:
@@ -569,15 +586,18 @@ class LeaseManager:
                     prepare(lease)
                 if ensure_active:
                     ensure_active()
-                self._provider_call("renew", ref, datetime.fromisoformat(lease["expires_at"]))
-                if _expired(lease):
-                    raise LeaseExpiredError("lease expired during sandbox preparation")
                 if _standby:
+                    if _expired(lease):
+                        raise LeaseExpiredError("lease expired during sandbox preparation")
                     now = datetime.now(UTC)
                     maximum = now + timedelta(seconds=settings.render_max_age_seconds)
                     until = min(now + timedelta(seconds=settings.render_prewarm_idle_seconds), maximum)
                     lease.update(expires_at=until.isoformat(), max_expires_at=maximum.isoformat())
                     self._provider_call("renew", ref, until)
+                else:
+                    self._provider_call("renew", ref, datetime.fromisoformat(lease["expires_at"]))
+                    if _expired(lease):
+                        raise LeaseExpiredError("lease expired during sandbox preparation")
                 lease["state"] = "standby" if _standby else "active"
                 self.touch(lease_id)
                 # Activation reaches the resource first, so a crash/Redis flush can
@@ -616,14 +636,18 @@ class LeaseManager:
         )
 
         def prepare(lease):
-            self.put_input(lease, "/workspace/.ailab/warmup.fodt", warmup)
-            uno_client = Path(__file__).resolve().parents[1] / "sandbox_tools" / "uno_convert.py"
-            self.put_input(lease, "/workspace/.ailab/uno_convert.py", uno_client.read_bytes())
-            health = uno_client.with_name("render_sandbox_health.py")
-            self.put_input(lease, "/workspace/.ailab/render_sandbox_health.py", health.read_bytes())
-            self.put_input(lease, "/workspace/.ailab/sandbox_memory.py", health.with_name("sandbox_memory.py").read_bytes())
+            tools = Path(__file__).resolve().parents[1] / "sandbox_tools"
+            self.put_inputs(
+                lease,
+                {
+                    "/workspace/.ailab/warmup.fodt": warmup,
+                    "/workspace/.ailab/uno_convert.py": _tool_bytes(tools / "uno_convert.py"),
+                    "/workspace/.ailab/render_sandbox_health.py": _tool_bytes(tools / "render_sandbox_health.py"),
+                    "/workspace/.ailab/sandbox_memory.py": _tool_bytes(tools / "sandbox_memory.py"),
+                },
+            )
             if self.provider.office_listener:
-                result = self._provider_call(
+                baseline = self._provider_call(
                     "exec",
                     lease["provider_ref"],
                     "mkdir -p /tmp/ailab-warm && "
@@ -632,14 +656,19 @@ class LeaseManager:
                     'i=0; while [ "$i" -lt 40 ]; do '
                     "timeout -k 1 3s /usr/bin/python3 /workspace/.ailab/uno_convert.py "
                     "/workspace/.ailab/warmup.fodt /tmp/ailab-warm/warmup.pdf '' >/dev/null 2>&1 && break; "
-                    "i=$((i+1)); sleep 0.2; done; test -s /tmp/ailab-warm/warmup.pdf",
-                    48,
+                    "i=$((i+1)); sleep 0.2; done; "
+                    "test -s /tmp/ailab-warm/warmup.pdf || exit 1; "
+                    "python /workspace/.ailab/render_sandbox_health.py baseline || exit 22",
+                    53,
                 )
-                if result.exit_code:
+                if baseline.exit_code and baseline.exit_code != 22:
                     raise LeaseError("render warmup failed")
-            baseline = self._provider_call("exec", lease["provider_ref"], "python /workspace/.ailab/render_sandbox_health.py baseline", 5)
+            else:
+                baseline = self._provider_call(
+                    "exec", lease["provider_ref"], "python /workspace/.ailab/render_sandbox_health.py baseline", 5
+                )
             try:
-                used = json.loads(baseline.stdout)["tmp_used"]
+                used = json.loads((baseline.stdout.strip().splitlines() or ["{}"])[-1])["tmp_used"]
                 if baseline.exit_code or type(used) is not int or used < 0:
                     raise ValueError("invalid baseline")
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -836,8 +865,9 @@ class LeaseManager:
         from .render import LibraryRenderer
 
         backoff, retry_at = 2.0, 0.0
+        wait_timeout = 1.0
         while not self._stop.is_set():
-            self._warm_wakeup.wait(timeout=1)
+            self._warm_wakeup.wait(timeout=wait_timeout)
             self._warm_wakeup.clear()
             with self._condition:
                 now = time.monotonic()
@@ -849,7 +879,9 @@ class LeaseManager:
                     or self._render_jobs
                     or self._render_waiters
                 ):
+                    wait_timeout = max(0.05, retry_at - now) if now < retry_at else 30.0
                     continue
+                wait_timeout = 30.0
                 spec = LibraryRenderer(self)._spec()
                 live = [lease for lease in self.active_leases() if lease["spec"]["profile"] == "render"]
                 cap = self.capacity.capacity()
@@ -1103,7 +1135,7 @@ class LeaseManager:
 
     def _render_preview(self, lease: dict, path: str, seq: int, *, storage=None, legacy: bool = False) -> dict:
         sandbox_id, run_id = lease["sandbox_id"], lease["run_id"]
-        self._provider_call("put_file", sandbox_id, PREVIEW_SCRIPT, RENDER_PREVIEW.read_bytes())
+        self._provider_call("put_file", sandbox_id, PREVIEW_SCRIPT, _tool_bytes(RENDER_PREVIEW))
         outdir = f"/workspace/.ailab/preview-{uuid.uuid4().hex}"
         self.register_scratch(lease["lease_id"], outdir, time.time() + 120)
         try:
@@ -1192,7 +1224,7 @@ class LeaseManager:
     def render_workspace_preview(self, lease_id: str, snapshot: str, filename: str, version: str) -> dict:
         """Render an immutable authorized snapshot only after the browser needs its fallback."""
         lease = self._load(lease_id)
-        revision = hashlib.sha256(RENDER_PREVIEW.read_bytes() + str(lease.get("spec", {}).get("image", "")).encode()).hexdigest()[:20]
+        revision = hashlib.sha256(_tool_bytes(RENDER_PREVIEW) + str(lease.get("spec", {}).get("image", "")).encode()).hexdigest()[:20]
         key = f"previews/{lease['run_id']}/fallback/{version}-{Path(filename).suffix.lower()}-{revision}.json"
         if self.platform.derived_ready(key, version) and self.storage.exists(key):
             return {**json.loads(self.storage.get_bytes(key)), "filename": filename, "source_version": version}
@@ -1288,12 +1320,14 @@ class LeaseManager:
             return
         self._finish(lease, "released", lease.get("reason", "released"))
         metrics.SANDBOX_RECONCILE_ACTIONS.labels("released").inc()
-        try:
-            self.platform.append_event(
-                lease["run_id"], "sandbox.released", {"lease_id": lease["lease_id"], "reason": lease.get("reason", "released")}
-            )
-        except Exception as exc:
-            log.warning("sandbox.released event not appended for run %s: %s", lease["run_id"], exc)
+        run_id = lease.get("run_id") or ""
+        if lease.get("spec", {}).get("profile") != "render" and run_id and not lease["lease_id"].startswith("orphan_"):
+            try:
+                self.platform.append_event(
+                    run_id, "sandbox.released", {"lease_id": lease["lease_id"], "reason": lease.get("reason", "released")}
+                )
+            except Exception as exc:
+                log.warning("sandbox.released event not appended for run %s: %s", run_id, exc)
 
     # ---------------------------------------------------------------- sandbox I/O
     @_operation
@@ -1326,6 +1360,18 @@ class LeaseManager:
         if len(data) > settings.max_sandbox_write_bytes:
             raise SandboxError(f"file too large to write ({len(data)} > {settings.max_sandbox_write_bytes} bytes)")
         self._provider_call("put_file", lease["sandbox_id"], path, data)
+
+    @_operation
+    def put_files(self, lease_id: str, files: dict[str, bytes]) -> None:
+        if not files:
+            return
+        lease = self._load(lease_id)
+        checked: dict[str, bytes] = {}
+        for path, data in files.items():
+            if len(data) > settings.max_sandbox_write_bytes:
+                raise SandboxError(f"file too large to write ({len(data)} > {settings.max_sandbox_write_bytes} bytes)")
+            checked[self._checked(path)] = data
+        self._provider_call("put_files", lease["sandbox_id"], checked)
 
     @_operation
     def put_fetched(self, lease_id: str, path: str, local: Path, size: int) -> None:
@@ -1385,9 +1431,6 @@ class LeaseManager:
         path = self._checked(path, OUTPUTS)  # only /workspace/outputs is archived
         if path == OUTPUTS:
             raise SandboxError("deliver a file inside /workspace/outputs, not the directory")
-        size = self._provider_call("file_size", lease["sandbox_id"], path)
-        if size > settings.max_artifact_bytes:
-            raise ArtifactRejected(f"{path} is {size} bytes; the limit is {settings.max_artifact_bytes}")
         name = _safe_name(filename or Path(path).name)
         staging_key = f"staging/{lease_id}/{uuid.uuid4().hex}/{name}"
         try:
@@ -1467,20 +1510,32 @@ class LeaseManager:
     def _reclaim_for(self, principal: LeasePrincipal, spec: SandboxSpec, why: str) -> bool:
         """Start giving up one idle sandbox. Never called with the admission condition held."""
         if spec.profile == "render":
-            candidates = [
-                lease
-                for lease in self.active_leases()
-                if lease["spec"].get("profile") == "render"
-                and (lease["state"] == "standby" or (lease["state"] == "idle" and lease["user_id"] != principal.user_id))
-            ]
-            candidates.sort(key=lambda lease: (lease["state"] != "standby", -self.idle_seconds(lease)))
+
+            def _reclaimable_render(item: dict) -> bool:
+                if item["spec"].get("profile") != "render":
+                    return False
+                if item["state"] == "standby":
+                    return True
+                if item["state"] != "idle":
+                    return False
+                if item["user_id"] != principal.user_id:
+                    return True
+                birth = self._render_birth.get(item["lease_id"])
+                return _expired(item) or birth is None or time.monotonic() - birth >= settings.render_max_age_seconds
+
+            candidates = [lease for lease in self.active_leases() if _reclaimable_render(lease)]
+            candidates.sort(
+                key=lambda lease: (
+                    not _expired(lease),
+                    lease["state"] != "standby",
+                    -self.idle_seconds(lease),
+                )
+            )
             for victim in candidates:
                 lease_id = victim["lease_id"]
                 with self._stripe(lease_id):
                     current = self.store.get(lease_id)
-                    if current and (
-                        current["state"] == "standby" or (current["state"] == "idle" and current["user_id"] != principal.user_id)
-                    ):
+                    if current and _reclaimable_render(current):
                         self.release(lease_id, reason="render_capacity_needed")
                         return True
             return False
@@ -1589,9 +1644,13 @@ class LeaseManager:
         except (KeyError, ValueError, TypeError):
             return None
 
+    def _is_inflight(self, lease_id: str) -> bool:
+        with self._condition:
+            return lease_id in self._inflight
+
     def _release_expired(self) -> None:
         for lease in self.active_leases():
-            if lease["state"] == "active" and _expired(lease):
+            if lease["state"] in {"active", "standby", "idle"} and _expired(lease):
                 self.release(lease["lease_id"], reason="expired")
 
     def cleanup_once(self) -> None:
@@ -1607,6 +1666,8 @@ class LeaseManager:
             # Incomplete/expired resources are orphans; never stage them a second time.
             for resource in resources:
                 lease_id = resource.labels.get("ailab.lease_id", "")
+                if lease_id and self._is_inflight(lease_id):
+                    continue
                 with self._stripe(lease_id):
                     lease = self.store.get(lease_id) if lease_id else None
                     if lease and lease.get("provider_ref") is None and lease["state"] in LIVE_STATES:
@@ -1645,6 +1706,12 @@ class LeaseManager:
                             self._save(lease)
                             metrics.SANDBOX_RECONCILE_ACTIONS.labels("orphan").inc()
                     elif lease.get("provider_ref") != resource.provider_ref or lease["state"] in {"released", "failed"}:
+                        if (
+                            lease.get("provider_ref") == resource.provider_ref
+                            and lease["state"] in {"released", "failed"}
+                            and self._provider_call("inspect", resource.provider_ref) is None
+                        ):
+                            continue
                         # Duplicate resource / terminal intent: never adopt a new mapping.
                         orphan_id = f"orphan_{uuid.uuid5(uuid.NAMESPACE_URL, resource.provider_ref).hex}"
                         if self.store.get(orphan_id) is None:
@@ -1662,6 +1729,8 @@ class LeaseManager:
             for candidate in self.store.all():
                 lease_id = candidate["lease_id"]
                 seen_ids.add(lease_id)
+                if self._is_inflight(lease_id):
+                    continue
                 with self._stripe(lease_id):
                     lease = self.store.get(lease_id)
                     if not lease:
@@ -1682,6 +1751,9 @@ class LeaseManager:
                     if lease["state"] == "creating" and lease_id in self._inflight:
                         continue
                     if lease["state"] in {"standby", "idle"}:
+                        if resource is not None and not resource.running:
+                            # Startup listings can observe a booting standby before warmup finishes.
+                            resource = self._provider_call("inspect", lease["provider_ref"])
                         birth = self._render_birth.get(lease_id)
                         idle_limit = settings.render_user_idle_seconds if lease["state"] == "idle" else settings.render_prewarm_idle_seconds
                         if (
@@ -1760,12 +1832,12 @@ class LeaseManager:
                 try:
                     # A Redis flush removes this lock too. Only one process may reclaim it;
                     # admission stays unavailable until provider reconciliation completes.
-                    missing = not self.store.owns(self._token)
-                    if missing:
+                    needs_recovery = self._recovering or not self.store.owns(self._token)
+                    if needs_recovery:
                         self._recovering = True
                     if not self.store.claim_owner(self._token, settings.broker_lock_ttl_seconds):
                         raise BrokerOwnershipError("broker owner lock taken by another process")
-                    if missing:
+                    if needs_recovery:
                         self.cleanup_once()
                         self._recovering = False
                         self._notify()
@@ -1825,3 +1897,18 @@ class LeaseManager:
             self._warm_thread.join(timeout=1)
         if not any(thread.is_alive() for thread in self._threads) and not (self._warm_thread and self._warm_thread.is_alive()):
             self.store.release_owner(self._token)
+        if self._owns_provider and hasattr(self.provider, "close"):
+            try:
+                self.provider.close()
+            except Exception:
+                pass
+        if self._owns_platform and hasattr(self.platform, "close"):
+            try:
+                self.platform.close()
+            except Exception:
+                pass
+        if self._owns_redis and hasattr(self.redis, "close"):
+            try:
+                self.redis.close()
+            except Exception:
+                pass

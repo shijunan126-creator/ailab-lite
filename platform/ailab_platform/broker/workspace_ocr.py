@@ -11,6 +11,7 @@ from uuid import uuid4
 from ..clients import ClientError
 from ..contracts.workspace_ocr import PreparedImage, WorkspaceOcr
 from ..paths import normalize_path
+from .service import _tool_bytes
 
 log = logging.getLogger("ailab.broker.workspace_ocr")
 HELPER = Path(__file__).resolve().parents[1] / "sandbox_tools" / "workspace_ocr_image.py"
@@ -46,9 +47,14 @@ def recognize(manager, lease_id, body: WorkspaceOcr):
     manager._operation_started(lease_id)
     try:
         manager.register_scratch(lease_id, directory, deadline)
-        manager.put_file(lease_id, directory + "/prepare.py", HELPER.read_bytes())
-        manager.put_file(lease_id, directory + "/image_regions.py", (HELPER.parent.parent / "image_regions.py").read_bytes())
-        manager.put_file(lease_id, directory + "/limit.py", LIMITER.read_bytes())
+        manager.put_files(
+            lease_id,
+            {
+                directory + "/prepare.py": _tool_bytes(HELPER),
+                directory + "/image_regions.py": _tool_bytes(HELPER.parent.parent / "image_regions.py"),
+                directory + "/limit.py": _tool_bytes(LIMITER),
+            },
+        )
         remaining = min(30, max(1, int(deadline - time.time())))
         region = body.region.model_dump(mode="json") if body.region else None
         arguments = " ".join(shlex.quote(arg) for arg in [directory + "/prepare.py", path, directory, json.dumps(region)])

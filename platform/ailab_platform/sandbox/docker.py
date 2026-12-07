@@ -78,8 +78,15 @@ def _exec_tailed(args: list[str], timeout: float) -> tuple[int, bytes, bytes]:
         proc.kill()
         proc.wait()
         raise SandboxError(f"docker command timed out: {' '.join(args[:4])}") from None
-    for thread in threads:
-        thread.join(5)
+    finally:
+        for thread in threads:
+            thread.join(5)
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
     return code, bytes(tails[0]), bytes(tails[1])
 
 

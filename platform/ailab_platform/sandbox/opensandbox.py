@@ -136,6 +136,7 @@ def _decode_metadata(labels: dict[str, str]) -> dict[str, str]:
 
 class OpenSandboxProvider(SandboxProvider):
     name = "opensandbox"
+    checks_size_before_download = True
 
     def __init__(self) -> None:
         try:
@@ -161,6 +162,7 @@ class OpenSandboxProvider(SandboxProvider):
         self._cache: dict[str, object] = {}
         self._executions: dict[str, set[str]] = {}
         self._lock = threading.Lock()
+        self._health_http: httpx.Client | None = None
 
     def _remember(self, sandbox) -> str:
         with self._lock:
@@ -176,8 +178,19 @@ class OpenSandboxProvider(SandboxProvider):
             sandbox = self._SandboxSync.connect(sandbox_id, connection_config=self._config)
         except Exception as exc:
             raise SandboxError(f"could not connect to sandbox {sandbox_id}: {exc}") from exc
+        duplicate = None
         with self._lock:
-            self._cache[sandbox_id] = sandbox
+            existing = self._cache.get(sandbox_id)
+            if existing is not None:
+                duplicate = sandbox
+                sandbox = existing
+            else:
+                self._cache[sandbox_id] = sandbox
+        if duplicate is not None:
+            try:
+                duplicate.close()
+            except Exception:
+                pass
         return sandbox
 
     def acquire(
@@ -323,6 +336,62 @@ class OpenSandboxProvider(SandboxProvider):
         except Exception as exc:
             raise SandboxError(f"OpenSandbox write_file failed: {exc}") from exc
 
+    def put_files(self, sandbox_id: str, files: dict[str, bytes]) -> None:
+        if not files:
+            return
+        checked = {_checked(path): data for path, data in files.items()}
+        if len(checked) == 1:
+            path, data = next(iter(checked.items()))
+            self.put_file(sandbox_id, path, data)
+            return
+        parents = list(dict.fromkeys(str(PurePosixPath(p).parent) for p in checked))
+        existing_parents: set[str] = set()
+        missing_parents: list[str] = []
+        for parent in parents:
+            chain = _chain(parent)
+            info = self._lstat(sandbox_id, chain) if chain else None
+            if info is not None and all(info[p][0] == "directory" for p in chain):
+                existing_parents.add(parent)
+            else:
+                missing_parents.append(parent)
+        if missing_parents:
+            missing_set = set(missing_parents)
+            parts = []
+            for parent in missing_parents:
+                qp = shlex.quote(parent)
+                parts.append(
+                    f"rp=$(realpath -m {qp}) || exit 1; "
+                    'case "$rp" in /workspace|/workspace/*) ;; *) exit 1;; esac; '
+                    f"[ ! -L {qp} ] && mkdir -p -- {qp} || exit 1"
+                )
+            for path in checked:
+                if str(PurePosixPath(path).parent) in missing_set:
+                    parts.append(f"[ ! -L {shlex.quote(path)} ] || exit 1")
+            check = self.exec(sandbox_id, "; ".join(parts), timeout=15)
+            if check.exit_code != 0:
+                raise SandboxError(f"refusing to write through a symlink: {missing_parents[0]}")
+        for path in checked:
+            if str(PurePosixPath(path).parent) in existing_parents:
+                self._guard_write(sandbox_id, path)
+        sandbox = self._sandbox(sandbox_id)
+        write_files = getattr(sandbox.files, "write_files", None)
+        if write_files is not None:
+            try:
+                from opensandbox.models.filesystem import WriteEntry
+            except ImportError:
+                write_files = None
+            else:
+                try:
+                    write_files([WriteEntry(path=path, data=data, mode=644) for path, data in checked.items()])
+                    return
+                except Exception as exc:
+                    raise SandboxError(f"OpenSandbox write_files failed: {exc}") from exc
+        try:
+            for path, data in checked.items():
+                sandbox.files.write_file(path, data, mode=644)
+        except Exception as exc:
+            raise SandboxError(f"OpenSandbox write_file failed: {exc}") from exc
+
     def get_file(self, sandbox_id: str, path: str) -> bytes:
         path = _checked(path)
         sandbox = self._sandbox(sandbox_id)
@@ -336,7 +405,7 @@ class OpenSandboxProvider(SandboxProvider):
         if source.stat().st_size > max_bytes:
             raise TransferLimitError("file exceeds transfer limit")
         verdict = self._guard_write(sandbox_id, path)
-        temporary = str(Path(path).with_name(f".ailab-upload-{uuid.uuid4().hex}"))
+        temporary = str(PurePosixPath(path).with_name(f".ailab-upload-{uuid.uuid4().hex}"))
         files = self._sandbox(sandbox_id).files
         published = False
         try:
@@ -419,6 +488,17 @@ class OpenSandboxProvider(SandboxProvider):
         except Exception:
             super().remove_file(sandbox_id, path)  # already gone, or the API failed: the shell settles which
 
+    def remove_dir(self, sandbox_id: str, path: str) -> None:
+        path = _checked(path)
+        try:
+            delete_dirs = getattr(self._sandbox(sandbox_id).files, "delete_directories", None)
+            if delete_dirs is not None:
+                delete_dirs([path])
+                return
+        except Exception:
+            pass
+        super().remove_dir(sandbox_id, path)
+
     def list_files(self, sandbox_id: str, path: str) -> list[dict]:
         from .file_listing import LIST_PROGRAM, parse_listing
 
@@ -432,18 +512,28 @@ class OpenSandboxProvider(SandboxProvider):
     def cancel_exec(self, provider_ref: str) -> bool:
         with self._lock:
             execution_ids = list(self._executions.get(provider_ref, set()))
-        try:
-            for execution_id in execution_ids:
-                self._sandbox(provider_ref).commands.interrupt(execution_id)
-        except Exception as exc:
-            raise SandboxError("OpenSandbox interrupt failed") from exc
+        first_error: Exception | None = None
+        sandbox = None
+        for execution_id in execution_ids:
+            try:
+                if sandbox is None:
+                    sandbox = self._sandbox(provider_ref)
+                sandbox.commands.interrupt(execution_id)
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+        if first_error is not None:
+            raise SandboxError("OpenSandbox interrupt failed") from first_error
         return True
 
     def _forget(self, provider_ref: str) -> None:
         with self._lock:
             sandbox = self._cache.pop(provider_ref, None)
         if sandbox is not None:
-            sandbox.close()
+            try:
+                sandbox.close()
+            except Exception:
+                pass
 
     @staticmethod
     def _absent(exc: Exception) -> bool:
@@ -501,13 +591,64 @@ class OpenSandboxProvider(SandboxProvider):
                 raise SandboxError("OpenSandbox delete failed") from exc
         self._forget(sandbox_id)
 
+    def _health_client(self) -> httpx.Client:
+        lock = getattr(self, "_lock", None)
+        if lock is not None:
+            with lock:
+                client = getattr(self, "_health_http", None)
+                if client is None:
+                    client = httpx.Client(
+                        timeout=5,
+                        trust_env=False,
+                        limits=httpx.Limits(max_connections=2, max_keepalive_connections=1, keepalive_expiry=30.0),
+                    )
+                    self._health_http = client
+                return client
+        client = getattr(self, "_health_http", None)
+        if client is None:
+            client = httpx.Client(
+                timeout=5,
+                trust_env=False,
+                limits=httpx.Limits(max_connections=2, max_keepalive_connections=1, keepalive_expiry=30.0),
+            )
+            self._health_http = client
+        return client
+
     def health(self) -> bool:
         try:
-            resp = httpx.get(
+            resp = self._health_client().get(
                 f"{settings.osb_protocol}://{settings.osb_domain}/health",
                 headers={"OPEN-SANDBOX-API-KEY": settings.osb_api_key},
-                timeout=5,
             )
             return resp.status_code == 200
         except Exception:
             return False
+
+    def close(self) -> None:
+        lock = getattr(self, "_lock", None)
+        if lock is not None:
+            with lock:
+                sandboxes = list(self._cache.values())
+                self._cache.clear()
+                health_http = getattr(self, "_health_http", None)
+                self._health_http = None
+        else:
+            sandboxes = list(getattr(self, "_cache", {}).values())
+            health_http = getattr(self, "_health_http", None)
+            self._health_http = None
+        for sandbox in sandboxes:
+            try:
+                sandbox.close()
+            except Exception:
+                pass
+        manager = getattr(self, "_manager", None)
+        if manager is not None and hasattr(manager, "close"):
+            try:
+                manager.close()
+            except Exception:
+                pass
+        if health_http is not None:
+            try:
+                health_http.close()
+            except Exception:
+                pass
