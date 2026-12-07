@@ -13,6 +13,7 @@ from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 
+from ..clients import ClientError
 from ..config import settings
 from ..contracts.file_preview import LOCAL_SHEETS, PAGES, SANDBOX_SHEETS, sheet_starts
 from ..contracts.sandbox import SandboxSpec
@@ -96,8 +97,24 @@ class LibraryRenderer:
                             phases["extract_seconds"] += time.monotonic() - started
                         yield name, asset, digest.hexdigest()
 
+    def _acknowledge_stopped(self, job_id: str) -> None:
+        from ..runtime_context import attempt_id_var
+
+        attempt = attempt_id_var.get()
+        if not attempt:
+            return
+        try:
+            self.manager.platform.file_work_stopped(job_id, attempt)
+        except Exception:
+            pass
+
     def render(self, file_id: str, job_id: str) -> dict:
-        file = self.manager.platform.get_file(file_id, job="preview", preview_job=job_id)
+        try:
+            file = self.manager.platform.get_file(file_id, job="preview", preview_job=job_id)
+        except ClientError as exc:
+            if exc.status in {404, 409}:
+                self._acknowledge_stopped(job_id)
+            raise
         owner = file.get("render_owner_id")
         if not isinstance(owner, str) or not owner:
             raise LeaseError("render job has no authorized owner")
@@ -118,7 +135,12 @@ class LibraryRenderer:
         deadline = started + 120
         phases = {}
         platform = self.manager.platform
-        file = platform.get_file(file_id, job="preview", preview_job=job_id)
+        try:
+            file = platform.get_file(file_id, job="preview", preview_job=job_id)
+        except ClientError as exc:
+            if exc.status in {404, 409}:
+                self._acknowledge_stopped(job_id)
+            raise
         meta = file.get("meta") or {}
         owned = meta.get("preview_execution") or {}
         self._document_execution = (file_id, job_id, bool(owned.get("operation_id") == job_id), owned.get("deadline"))
@@ -134,6 +156,8 @@ class LibraryRenderer:
             or meta.get("preview_job_id") != job_id
             or (meta.get("preview") or {}).get("status") != "pending"
         ):
+            if self._document_execution[2]:
+                self._acknowledge_stopped(job_id)
             raise LeaseError("preview job is not pending for this file")
         suffix = Path(file["filename"]).suffix.lower()
         pdf_mime = file.get("content_type", "").split(";")[0] == "application/pdf"
@@ -193,12 +217,18 @@ class LibraryRenderer:
         principal = LeasePrincipal(user_id=owner, run_id=f"preview:{job_id}", system=True)
         acquire_started = time.monotonic()
         spec = self._spec()
-        handle, lease_source = self.manager.acquire_render(spec, principal, prepare)
+        try:
+            handle, lease_source = self.manager.acquire_render(spec, principal, prepare)
+        except ClientError as exc:
+            if exc.status in {404, 409} and self._document_execution[2]:
+                self._acknowledge_stopped(job_id)
+            raise
         # Preparation injects the input inside acquisition. Report disjoint
         # phases so adding the timings does not count the transfer twice.
         phases["acquire_seconds"] = max(0.0, time.monotonic() - acquire_started - phases.get("inject_seconds", 0.0))
         lease_id = handle.lease_id
         returned = False
+        source_gone = False
         first_asset = None
 
         def publish_page(name, page_count, local, digest=None, sheet_pages=None, *, stored=False):
@@ -490,10 +520,15 @@ class LibraryRenderer:
                 "render_lease_id": lease_id,
                 "render_generation": generation,
             }
+        except ClientError as exc:
+            source_gone = exc.status in {404, 409}
+            raise
         finally:
             release_started = time.monotonic()
             if not returned:
                 self.manager.release(handle, reason="preview_failed")
+                if source_gone and self._document_execution[2] and self.manager.store.get(lease_id) is None:
+                    self._acknowledge_stopped(job_id)
             phases["release_seconds"] = time.monotonic() - release_started
             phases["total_seconds"] = time.monotonic() - started
             log.info("library render lease_source=%s phases=%s", lease_source, {k: round(v, 3) for k, v in phases.items()})

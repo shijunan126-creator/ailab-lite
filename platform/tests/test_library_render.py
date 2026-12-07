@@ -458,3 +458,83 @@ def test_workbook_render_reports_where_each_printed_sheet_starts(tmp_path):
     assert name == "p-1.png" and cached == outlines[0]
     assert extra["sheet_pages"] == [{"sheet": "Alpha", "first_page": 1}, {"sheet": "Gamma", "first_page": count}]
     assert count > 2  # Alpha spans several pages; Empty and Hidden print none
+
+
+def test_deleted_source_during_export_acknowledges_stopped_and_releases_lease(tmp_path):
+    """When the source file is deleted mid-export (409), the broker releases the sandbox and stops file_work."""
+    from datetime import UTC, datetime, timedelta
+
+    from ailab_platform.clients import ClientError
+    from ailab_platform.runtime_context import attempt_id_var
+
+    manager, renderer, _ = setup_renderer(tmp_path, b"%PDF-1.4\n", "report.pdf")
+    deadline = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
+    original_get = manager.platform.get_file
+    manager.platform.get_file = lambda fid, **bound: {
+        **original_get(fid, **bound),
+        "meta": {
+            "preview_job_id": "job",
+            "preview": {"status": "pending", "kind": "pages"},
+            "preview_execution": {"operation_id": "job", "deadline": deadline},
+        },
+    }
+    stopped = []
+    manager.platform.file_work_stopped = lambda op, attempt: stopped.append((op, attempt)) or {"status": "failed"}
+    manager.platform.file_work_owned = lambda op: {"owned": True}
+    manager.platform.abandon_derived_writer = lambda job_id: {"deletable": []}
+    manager.platform.reserve_derived = lambda **kw: (_ for _ in ()).throw(
+        ClientError("POST", "/internal/derived-assets/reserve", 409, "source_unavailable")
+    )
+    # Minimal fake PDF page output so _exec succeeds and export hits reserve_derived -> 409.
+    original_exec = manager.exec
+
+    def fake_exec(lease_id, command, timeout=60):
+        if "render_preview.py" in command:
+            import json
+
+            first_dir = manager.provider.root / manager.store.get(lease_id)["provider_ref"] / "workspace/.ailab/first"
+            first_dir.mkdir(parents=True, exist_ok=True)
+            (first_dir / "p-1.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            return SimpleNamespace(exit_code=0, stdout=json.dumps({"kind": "pages", "pages": ["p-1.png"], "page_count": 1}), stderr="")
+        return original_exec(lease_id, command, timeout)
+
+    manager.exec = fake_exec
+    token = attempt_id_var.set("attempt-1")
+    try:
+        with pytest.raises(ClientError) as exc:
+            renderer.render("file", "job")
+        assert exc.value.status == 409
+    finally:
+        attempt_id_var.reset(token)
+    assert manager.active_leases() == []
+    assert stopped == [("job", "attempt-1")]
+
+
+def test_normal_render_failure_does_not_call_file_work_stopped(tmp_path):
+    """A non-cancellation render failure lets complete_preview record the real failure reason."""
+    from datetime import UTC, datetime, timedelta
+
+    from ailab_platform.runtime_context import attempt_id_var
+
+    manager, renderer, _ = setup_renderer(tmp_path, b"broken", "bad.pdf")
+    deadline = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
+    original_get = manager.platform.get_file
+    manager.platform.get_file = lambda fid, **bound: {
+        **original_get(fid, **bound),
+        "meta": {
+            "preview_job_id": "job",
+            "preview": {"status": "pending", "kind": "pages"},
+            "preview_execution": {"operation_id": "job", "deadline": deadline},
+        },
+    }
+    stopped = []
+    manager.platform.file_work_stopped = lambda op, attempt: stopped.append((op, attempt)) or {"status": "failed"}
+    manager.platform.file_work_owned = lambda op: {"owned": True}
+    token = attempt_id_var.set("attempt-2")
+    try:
+        with pytest.raises(LeaseError, match="render_failed"):
+            renderer.render("file", "job")
+    finally:
+        attempt_id_var.reset(token)
+    assert manager.active_leases() == []
+    assert stopped == []
