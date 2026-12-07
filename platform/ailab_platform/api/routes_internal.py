@@ -1367,9 +1367,10 @@ def publish_preview_page(
                 preview_assets["document.pdf"] = pdf_asset
             if body.pages_text:
                 manifest["pages_text"] = body.pages_text
-            meta["preview"] = manifest
-            meta["preview_assets"] = preview_assets
-            file.meta = meta
+            # Assign a fresh dict: publish_writer() above can trigger SQLAlchemy
+            # autoflush on the earlier file.meta assignment, which makes mutating
+            # and reassigning the same dict reference a silent no-op on commit.
+            file.meta = {**meta, "preview": manifest, "preview_assets": preview_assets}
         from .file_dependencies import wake_file
 
         wake_file(db, file)
