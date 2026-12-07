@@ -34,3 +34,18 @@ test("a cancellation stops the walk, and a limit stops the list", async () => {
   controller.abort();
   expect(await searchDocument(long, "重复", controller.signal)).toEqual([]);
 });
+
+test("search joins English runs without trailing spaces and keeps CJK runs unbroken", async () => {
+  const split: SearchablePdf = {
+    numPages: 2,
+    async getPage(page: number) {
+      return {
+        getTextContent: async () => ({
+          items: page === 1 ? [{ str: "Hello" }, { str: "World" }] : [{ str: "工作" }, { str: "总结" }],
+        }),
+      };
+    },
+  };
+  expect((await searchDocument(split, "Hello World")).map((h) => h.page)).toEqual([1]);
+  expect((await searchDocument(split, "工作总结")).map((h) => h.page)).toEqual([2]);
+});

@@ -49,6 +49,11 @@ function LibraryPane({ fileId, filename, conversationId, reveal, onReference, on
     capturePage.current = capture;
   }, []);
   const capture = useCallback<CapturePage>((at, maxWidth) => capturePage.current?.(at, maxWidth) ?? null, []);
+  const handleView = useCallback(
+    (at: string, selection: PdfSelection | null) =>
+      setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection })),
+    [],
+  );
   useEffect(() => {
     let stale = false;
     void api<{ version?: string }>(`/v1/files/${fileId}/document`)
@@ -73,7 +78,7 @@ function LibraryPane({ fileId, filename, conversationId, reveal, onReference, on
     <PagedPreview
       file={file}
       reveal={reveal}
-      onView={(at, selection) => setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection }))}
+      onView={handleView}
       onCapture={keepCapture}
       onReference={onReference}
       onAsk={onAsk}
@@ -177,6 +182,11 @@ function PdfPane({
     capturePage.current = capture;
   }, []);
   const capture = useCallback<CapturePage>((at, maxWidth) => capturePage.current?.(at, maxWidth) ?? null, []);
+  const handleView = useCallback(
+    (at: string, selection: PdfSelection | null) =>
+      setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection })),
+    [],
+  );
   const runId = preview.run_id;
   // A workspace view is authorized only while the run is running, at the file's own version: the render's
   // sequence would be rejected, so nothing is reported until the workspace version is known.
@@ -204,7 +214,7 @@ function PdfPane({
       reveal={reveal}
       onCapture={keepCapture}
       onSelect={onAsk || onReference ? setSelection : undefined}
-      onView={(at, selection) => setPoint((previous) => (previous?.at === at && previous?.selection?.text === selection?.text ? previous : { at, selection }))}
+      onView={handleView}
     >
       {selection && (onAsk || onReference) ? (
         <PdfSelectionBar

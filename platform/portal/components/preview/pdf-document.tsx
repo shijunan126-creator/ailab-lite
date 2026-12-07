@@ -27,6 +27,11 @@ const PDF_OPTIONS = {
   iccUrl: `${ASSETS}/iccs/`,
 };
 
+/** Only pages within this radius of the current page mount a canvas + text layer; distant pages hold a sized
+ * placeholder so long PDFs open and zoom quickly while search, outline and citations reach every page. */
+const WINDOW_RADIUS = 3;
+const DEFAULT_RATIO = 1.414;
+
 /** A run of text the user selected in the text layer: the page it sits on, and the text itself. */
 export type PdfSelection = { at: string; text: string };
 
@@ -49,8 +54,8 @@ export function selectionOf(element: HTMLElement, selection: Selection | null): 
   return { at: `page:${page}`, text: text.slice(0, 4000) };
 }
 
-/** PDF.js preview: selectable text, zoom, lazy-ish page rendering; the backend only has to produce the PDF.
- * `onSelect` reports the text-layer selection so callers can offer quoting it, like the native viewer does. */
+/** PDF.js preview: selectable text, zoom, windowed page rendering; the backend only has to produce the PDF.
+ * `onSelect` reports the text-layer selection so callers can offer quoting it. */
 export default function PdfDocument({ url, title, initialPage, reveal, onSelect, onView, onCapture, children }: {
   url: string;
   title: string;
@@ -67,9 +72,10 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   children?: React.ReactNode;
 }) {
   const [pages, setPages] = useState(0);
-  const [current, setCurrent] = useState(1);
+  const [current, setCurrent] = useState(() => (initialPage && initialPage >= 1 ? initialPage : 1));
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(720);
+  const [pageRatio, setPageRatio] = useState(DEFAULT_RATIO);
   const [error, setError] = useState("");
   // A browser search: the words, the pages that hold them, and which of those is on screen.
   const [find, setFind] = useState(false);
@@ -81,10 +87,58 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   const [drawer, setDrawer] = useState<"pages" | "outline" | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
   const loaded = useRef<SearchablePdf | null>(null);
+  const ratios = useRef<Record<number, number>>({});
   const box = useRef<HTMLDivElement | null>(null);
   // A page the reader was sent to stays the page on screen until the scroll settles: the observer that
   // follows the reader would otherwise report the old page back while the jump is still animating.
   const pinned = useRef(0);
+  const jumpTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const jumpFrame = useRef<number | null>(null);
+  const jumped = useRef<string | null>(null);
+  const revealed = useRef(0);
+  const picked = useRef<PdfSelection | null>(null);
+
+  // Keep latest callbacks and page in refs so parent re-renders (e.g. SSE chat streaming) do not
+  // tear down DOM listeners or re-fire view reports.
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
+  const currentRef = useRef(current);
+  currentRef.current = current;
+
+  const cancelJump = () => {
+    if (jumpTimer.current !== null) {
+      clearInterval(jumpTimer.current);
+      jumpTimer.current = null;
+    }
+    if (jumpFrame.current !== null) {
+      cancelAnimationFrame(jumpFrame.current);
+      jumpFrame.current = null;
+    }
+  };
+
+  // Reset per-document state if `url` ever changes without remounting.
+  const loadedUrl = useRef(url);
+  useEffect(() => {
+    if (loadedUrl.current === url) return;
+    loadedUrl.current = url;
+    cancelJump();
+    clearHighlight(REVEAL_HIGHLIGHT);
+    clearHighlight(SEARCH_HIGHLIGHT);
+    loaded.current = null;
+    ratios.current = {};
+    jumped.current = null;
+    revealed.current = 0;
+    picked.current = null;
+    setPages(0);
+    setCurrent(initialPage && initialPage >= 1 ? initialPage : 1);
+    setPageRatio(DEFAULT_RATIO);
+    setError("");
+    setHits([]);
+    setHitAt(0);
+    setOutline(null);
+  }, [url, initialPage]);
 
   useEffect(() => {
     const element = box.current;
@@ -101,20 +155,21 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     if (onCapture) onCapture((at, maxWidth) => capturePdfPage(box.current, at, maxWidth));
   }, [onCapture]);
 
-  // The text layer is ordinary DOM, so a selection is read the same way as in any page. `selectionchange`
-  // is the only event that covers every way of selecting - drag, double click, Shift+arrows, touch - where
-  // a mouseup listener would miss the keyboard entirely.
+  // One debounced selectionchange listener covers both the selection toolbar and model view reporting:
+  // clicking into `.pdf-selection-bar` must preserve the active selection for both.
+  const trackSelection = Boolean(onSelect || onView);
   useEffect(() => {
-    if (!onSelect) return;
+    if (!trackSelection) return;
     const element = box.current;
     if (!element) return;
     let timer = 0;
     const read = () => {
-      // Clicking the actions' own buttons and input must not throw the selection away.
       if (document.activeElement?.closest?.(".pdf-selection-bar")) return;
-      onSelect(selectionOf(element, window.getSelection()));
+      const next = selectionOf(element, window.getSelection());
+      picked.current = next;
+      onSelectRef.current?.(next);
+      if (currentRef.current) onViewRef.current?.(`page:${currentRef.current}`, next);
     };
-    // selectionchange fires on every step of a drag; settle before rendering the actions.
     const changed = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(read, 120);
@@ -124,13 +179,17 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
       window.clearTimeout(timer);
       document.removeEventListener("selectionchange", changed);
     };
-  }, [onSelect]);
+  }, [trackSelection]);
+
+  // Report page changes without re-binding DOM listeners on parent re-renders.
+  useEffect(() => {
+    if (current) onViewRef.current?.(`page:${current}`, picked.current);
+  }, [current]);
 
   // A citation names the printed page, so open there. A zoom or a scroll afterwards must not pull the reader
   // back: one document is jumped in once, however often this re-renders.
-  const jumped = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialPage || initialPage < 2 || !pages) return;
+    if (!initialPage || initialPage < 2 || !pages || initialPage > pages) return;
     const key = `${url}#${initialPage}`;
     if (jumped.current === key) return;
     // The page wrapper exists as soon as the count is known; its canvas fills in a frame later, so wait one.
@@ -146,7 +205,6 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
   }, [initialPage, pages, url]);
 
   // A reveal is repeated for every new sequence: quoting the same page again must bring it back.
-  const revealed = useRef(0);
   useEffect(() => {
     if (!reveal || reveal.seq <= revealed.current || !pages) return;
     const named = reveal.targets.find((target) => {
@@ -157,11 +215,11 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     if (!target) return;
     revealed.current = reveal.seq;
     clearHighlight(REVEAL_HIGHLIGHT);
+    pinned.current = Date.now() + 800;
+    setCurrent(target);
     const frame = requestAnimationFrame(() => {
       const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
-      pinned.current = Date.now() + 800;
       if (element) element.scrollIntoView({ block: "start" });
-      setCurrent(target);
     });
     // The text of a page is drawn a frame or two after its wrapper, so the quote is looked for a few times
     // and then left alone: a page that never renders simply ends up without the mark.
@@ -171,7 +229,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
       ? setInterval(() => {
           const page = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${target}"]`);
           if (page && markQuote(page, quote)) clearInterval(timer);
-          else if (++tries >= 8) clearInterval(timer);
+          else if (++tries >= 12) clearInterval(timer);
         }, 150)
       : undefined;
     return () => {
@@ -180,32 +238,26 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     };
   }, [reveal, pages]);
 
-  // The mark belongs to the page that was open, not to the next document this pane shows.
-  useEffect(() => () => clearHighlight(), []);
-
-  // Where the reader is, for the model: the page on screen and the text they last selected.
-  const picked = useRef<PdfSelection | null>(null);
-  useEffect(() => {
-    if (onView && current) onView(`page:${current}`, picked.current);
-  }, [current, onView]);
-  useEffect(() => {
-    if (!onSelect) return;
-    const element = box.current;
-    if (!element) return;
-    const watch = () => {
-      picked.current = selectionOf(element, window.getSelection());
-      if (onView && current) onView(`page:${current}`, picked.current);
-    };
-    document.addEventListener("selectionchange", watch);
-    return () => document.removeEventListener("selectionchange", watch);
-  }, [onSelect, onView, current]);
+  // Highlights and jump timers belong to this open document only.
+  useEffect(() => () => {
+    cancelJump();
+    clearHighlight(REVEAL_HIGHLIGHT);
+    clearHighlight(SEARCH_HIGHLIGHT);
+  }, []);
 
   // A search asks every page for its text; a newer term abandons the older walk instead of joining it.
   useEffect(() => {
     setHits([]);
     setHitAt(0);
+    if (!find) {
+      clearHighlight(SEARCH_HIGHLIGHT);
+      return;
+    }
     const pdf = loaded.current;
-    if (!find || !term.trim() || !pdf) return;
+    if (!term.trim() || !pdf) {
+      clearHighlight(SEARCH_HIGHLIGHT);
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setSearching(true);
@@ -243,7 +295,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     };
   }, [drawer, outline]);
 
-  // Which page is on screen, for the page control: the same reading as the image pages use.
+  // Which page is on screen, for the page control and windowed rendering.
   useEffect(() => {
     const root = box.current;
     if (!root || !pages || typeof IntersectionObserver === "undefined") return;
@@ -262,19 +314,22 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
 
   /** Shows a page and marks the words that were looked for on it, the way a reveal marks a quote. */
   function jumpTo(page: number, quote?: string) {
+    cancelJump();
+    const clamped = pages ? Math.max(1, Math.min(pages, page)) : page;
     pinned.current = Date.now() + 800;
-    setCurrent(page);
+    setCurrent(clamped);
     clearHighlight(SEARCH_HIGHLIGHT);
-    requestAnimationFrame(() => {
-      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${page}"]`);
+    jumpFrame.current = requestAnimationFrame(() => {
+      jumpFrame.current = null;
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${clamped}"]`);
       if (element) element.scrollIntoView({ block: "start" });
     });
     if (!quote) return;
     let tries = 0;
-    const timer = setInterval(() => {
-      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${page}"]`);
-      if (element && markQuote(element, quote, SEARCH_HIGHLIGHT)) clearInterval(timer);
-      else if (++tries >= 8) clearInterval(timer);
+    jumpTimer.current = setInterval(() => {
+      const element = box.current?.querySelector<HTMLElement>(`.pdf-page[data-page-number="${clamped}"]`);
+      if (element && markQuote(element, quote, SEARCH_HIGHLIGHT)) cancelJump();
+      else if (++tries >= 12) cancelJump();
     }, 150);
   }
 
@@ -285,7 +340,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
     jumpTo(hits[next].page, term);
   }
 
-  const shown = Math.min(pages, 40);
+  const pageWidth = Math.round(width * zoom);
   return (
     <div className="pdf-preview">
       {find ? (
@@ -340,7 +395,7 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           {drawer === "pages" ? (
             <div className="pdf-thumbs">
               {loaded.current
-                ? Array.from({ length: Math.min(shown, 60) }, (_, index) => (
+                ? Array.from({ length: pages }, (_, index) => (
                     <PdfThumb key={index + 1} pdf={loaded.current as unknown as ThumbSource} page={index + 1} width={96} active={current === index + 1} onPick={jumpTo} />
                   ))
                 : null}
@@ -372,28 +427,50 @@ export default function PdfDocument({ url, title, initialPage, reveal, onSelect,
           onLoadSuccess={(pdf) => {
             loaded.current = pdf as unknown as SearchablePdf;
             setPages(pdf.numPages);
+            setCurrent((prev) => Math.max(1, Math.min(pdf.numPages, prev)));
             setError("");
           }}
           onLoadError={(reason) => setError(`PDF 加载失败：${reason?.message || reason}`)}
           loading={<DocLoading shape="page" />}
         >
-          {Array.from({ length: shown }, (_, index) => (
-            <Page
-              key={index + 1}
-              pageNumber={index + 1}
-              width={width * zoom}
-              renderTextLayer
-              renderAnnotationLayer={false}
-              loading=""
-              className="pdf-page"
-              devicePixelRatio={typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1)}
-            />
-          ))}
+          {Array.from({ length: pages }, (_, index) => {
+            const number = index + 1;
+            const active = Math.abs(number - current) <= WINDOW_RADIUS;
+            const placeholderHeight = Math.round(pageWidth * (ratios.current[number] ?? pageRatio));
+            return (
+              <div
+                key={number}
+                className="pdf-page"
+                data-page-number={number}
+                style={active ? undefined : { width: pageWidth, minHeight: placeholderHeight }}
+              >
+                {active ? (
+                  <Page
+                    pageNumber={number}
+                    width={pageWidth}
+                    renderTextLayer
+                    renderAnnotationLayer={false}
+                    loading=""
+                    devicePixelRatio={typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1)}
+                    onLoadSuccess={(loadedPage) => {
+                      const ratio =
+                        loadedPage.originalWidth && loadedPage.originalHeight
+                          ? loadedPage.originalHeight / loadedPage.originalWidth
+                          : 0;
+                      if (ratio) {
+                        ratios.current[number] = ratio;
+                        if (number === 1) setPageRatio(ratio);
+                      }
+                    }}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
         </Document>
-        {pages > shown ? <div className="hint" style={{ padding: 12 }}>只显示前 {shown} 页，共 {pages} 页。</div> : null}
       </div>
       {children}
-      {/* Floats over the pages, like the native viewer's page control: the pane's title bar is the only bar. */}
+      {/* Floats over the pages: the pane's title bar is the only bar. */}
       {pages ? (
         <div className="pdf-pill">
           <span>{pages > 1 ? `第 ${current} / ${pages} 页` : `${pages} 页`}</span>

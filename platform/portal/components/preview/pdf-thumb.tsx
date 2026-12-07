@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** One page of the printed document, drawn small: the page list a reader picks from. It draws from the same
  * PDF.js document the pages do, so a thumbnail costs a canvas instead of a second copy of the document. */
@@ -18,9 +18,32 @@ export default function PdfThumb({ pdf, page, width, active, onPick }: {
   active: boolean;
   onPick: (page: number) => void;
 }) {
+  const button = useRef<HTMLButtonElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
 
   useEffect(() => {
+    if (visible) return;
+    const element = button.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
     let task: { promise: Promise<unknown>; cancel(): void } | undefined;
     void (async () => {
@@ -40,11 +63,11 @@ export default function PdfThumb({ pdf, page, width, active, onPick }: {
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, page, width]);
+  }, [pdf, page, width, visible]);
 
   return (
-    <button type="button" className={`pdf-thumb${active ? " on" : ""}`} onClick={() => onPick(page)} aria-label={`第 ${page} 页`} aria-current={active ? "page" : undefined}>
-      <canvas ref={canvas} />
+    <button ref={button} type="button" className={`pdf-thumb${active ? " on" : ""}`} onClick={() => onPick(page)} aria-label={`第 ${page} 页`} aria-current={active ? "page" : undefined}>
+      <canvas ref={canvas} style={{ minHeight: Math.round(width * 1.414) }} />
       <span>{page}</span>
     </button>
   );
