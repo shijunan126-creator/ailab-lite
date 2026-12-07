@@ -8,6 +8,7 @@ import os
 import signal
 import socket
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 
 from fastapi import Depends, FastAPI, Response
@@ -32,6 +33,7 @@ _task: asyncio.Task | None = None
 
 
 CONSUMER = f"agent-{socket.gethostname()}-{os.getpid()}"
+_shared_clients: ContextVar[tuple[AsyncPlatformClient, AsyncBrokerClient] | None] = ContextVar("agent_shared_clients", default=None)
 
 
 def visibility_seconds() -> int:
@@ -99,6 +101,12 @@ async def handle_message(
 ) -> None:
     """Process one run message. On shutdown (CancelledError) the run is handed back to the queue."""
     topic = topic or settings.run_queue
+    shared = _shared_clients.get()
+    if shared is not None:
+        if platform is None:
+            platform = shared[0]
+        if broker is None:
+            broker = shared[1]
     owns_platform = platform is None
     platform = platform or AsyncPlatformClient()
     token = None
@@ -223,9 +231,10 @@ async def _handle_message(loop: AgentLoop, queue, msg: Message, platform, *, top
 async def consume_forever() -> None:
     # Fixed consumers take capacity before dequeue: no unbounded task or message prefetch.
     shared = asyncio.Semaphore(settings.agent_concurrency)
-    # Share internal HTTP pools across runs in this process (see clients.py).
+    # Share internal HTTP pools across runs in this process (see clients.py) without changing handle_message's signature.
     platform = AsyncPlatformClient()
     broker = AsyncBrokerClient()
+    clients_token = _shared_clients.set((platform, broker))
 
     async def pool(topic, slots):
         async def consume(index):
@@ -242,7 +251,7 @@ async def consume_forever() -> None:
                         continue
                     rid = request_id_var.set(str(msg.payload.get("request_id") or msg.payload.get("run_id") or NO_REQUEST))
                     try:
-                        await handle_message(None, queue, msg, topic, platform=platform, broker=broker)
+                        await handle_message(None, queue, msg, topic)
                     except asyncio.CancelledError:
                         raise
                     except Exception:
@@ -273,6 +282,7 @@ async def consume_forever() -> None:
             log.error("Agent drain deadline exceeded; unacknowledged durable jobs will recover")
         if group.done():
             await group
+        _shared_clients.reset(clients_token)
         await broker.aclose()
         await platform.aclose()
 
