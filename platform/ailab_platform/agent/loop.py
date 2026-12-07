@@ -16,6 +16,7 @@ import random
 import re
 import time
 from collections.abc import Awaitable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TypeVar
 from uuid import uuid4
@@ -76,6 +77,7 @@ from .tools import (
 )
 
 log = logging.getLogger("ailab.agent")
+_defer_tool_admission: ContextVar[bool] = ContextVar("defer_tool_admission", default=False)
 
 T = TypeVar("T")
 CANCEL_POLL_SECONDS = 2.0
@@ -1446,7 +1448,6 @@ class AgentLoop:
         invocation: str = "",
         event_name: str | None = None,
         announce: bool = True,
-        admit: bool = True,
     ) -> dict:
         """Run one tool call and record its events.
 
@@ -1798,7 +1799,7 @@ class AgentLoop:
             if isinstance(path, str):
                 turn.delivered[path] = {"sha256": result["sha256"], "size": result["size"]}
                 self._states[run_id].setdefault("delivery_names", {})[path] = result.get("filename") or path.rsplit("/", 1)[-1]
-        if admit:
+        if not _defer_tool_admission.get():
             spec = get_catalog().get(turn.run.get("model"))
             if spec:
                 result = admit_tool_result(
@@ -1951,16 +1952,19 @@ class AgentLoop:
             # The command may still be running in this sandbox: continue waiting on that execution.
             # If the sandbox lost it, the helper says so and nothing is started again.
             # The event keeps the original tool name so the UI closes the step it opened before the restart.
-            resumed = await self._run_tool(
-                turn,
-                run_id,
-                ToolCall(call.id, "bash_wait", {"handle": handle}),
-                step,
-                invocation,
-                event_name=call.name,
-                announce=False,
-                admit=False,
-            )
+            defer = _defer_tool_admission.set(True)
+            try:
+                resumed = await self._run_tool(
+                    turn,
+                    run_id,
+                    ToolCall(call.id, "bash_wait", {"handle": handle}),
+                    step,
+                    invocation,
+                    event_name=call.name,
+                    announce=False,
+                )
+            finally:
+                _defer_tool_admission.reset(defer)
             # No observable result at all (lost execution, an unrecoverable exit state, or the wait itself
             # failed): the model must re-check the workspace, not re-run. A finished command, even with a
             # non-zero exit code, is a real result and passes through untouched.
@@ -2073,9 +2077,11 @@ class AgentLoop:
             result = {"ok": True}
         else:
             identity = delivery_id_var.set(f"{run_id}:{invocation}")
+            defer = _defer_tool_admission.set(True)
             try:
-                result = await self._run_tool(turn, run_id, call, step, invocation, admit=False)
+                result = await self._run_tool(turn, run_id, call, step, invocation)
             finally:
+                _defer_tool_admission.reset(defer)
                 delivery_id_var.reset(identity)
         return result
 
